@@ -1,6 +1,8 @@
 services:
   nlobby:
     build: .
+    pull_policy: build
+    command: ["serve", "--http"]
     init: true
     restart: unless-stopped
     ports:
