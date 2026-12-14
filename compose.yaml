@@ -1,0 +1,21 @@
+# CLI: docker compose run --rm nlobby --help
+# MCP over stdio: docker compose run --rm -T nlobby serve
+# For downloads, create ./downloads with write access for UID 1000.
+services:
+  nlobby:
+    build: .
+    init: true
+    shm_size: 512m
+    environment:
+      NLOBBY_BASE_URL: ${NLOBBY_BASE_URL:-https://nlobby.nnn.ed.jp}
+      MCP_SERVER_NAME: ${MCP_SERVER_NAME:-nlobby-cli}
+      MCP_SERVER_VERSION: ${MCP_SERVER_VERSION:-}
+      NLOBBY_DEBUG: ${NLOBBY_DEBUG:-false}
+    volumes:
+      # Interactive login requires a display. To reuse a host login, set
+      # NLOBBY_SESSION_DIR to the absolute path of the host's .nlobby directory.
+      - ${NLOBBY_SESSION_DIR:-sessions}:/home/node/.nlobby
+      - ./downloads:/downloads
+
+volumes:
+  sessions:

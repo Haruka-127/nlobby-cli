@@ -1,0 +1,8 @@
+*
+!package.json
+!pnpm-lock.yaml
+!tsconfig.json
+!scripts/
+!scripts/build.mjs
+!src/
+!src/**
