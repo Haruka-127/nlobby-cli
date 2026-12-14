@@ -7,83 +7,22 @@ import { logger } from "../logger.js";
 import { NextAuthHandler } from "../auth/nextauth.js";
 import { TRPCClient } from "../trpc-client.js";
 import type { ApiContext } from "./context.js";
-import {
-  getNews,
-  getNewsDetail,
-  markNewsAsRead,
-  getUnreadNewsInfo,
-  downloadNewsAttachment,
-} from "./news.js";
-import {
-  getSchedule as _getSchedule,
-  getGoogleCalendarEvents,
-  getScheduleByDate as _getScheduleByDate,
-  testCalendarEndpoints as _testCalendarEndpoints,
-  getLobbyCalendarFilters as _getLobbyCalendarFilters,
-  createDateRange,
-  createSingleDayRange,
-  createWeekDateRange,
-  createMonthDateRange,
-} from "./schedule.js";
-import {
-  getRequiredCourses as _getRequiredCourses,
-  getLearningResources as _getLearningResources,
-  isExamDay as _isExamDay,
-  finishExamDayMode as _finishExamDayMode,
-  getExamOneTimePassword as _getExamOneTimePassword,
-} from "./courses.js";
-import {
-  getSchooling as _getSchooling,
-  getSchoolingPageHtml as _getSchoolingPageHtml,
-  getSchoolingDetail as _getSchoolingDetail,
-  getSchoolingDetailPageHtml as _getSchoolingDetailPageHtml,
-} from "./schooling.js";
-import {
-  getDesignatedSchool as _getDesignatedSchool,
-  getDesignatedSchoolPageHtml as _getDesignatedSchoolPageHtml,
-} from "./designated-school.js";
-import {
-  getUserInfo as _getUserInfo,
-  getAccountInfoFromScript as _getAccountInfoFromScript,
-  getStudentCardScreenshot as _getStudentCardScreenshot,
-  updateLastAccess as _updateLastAccess,
-} from "./account.js";
-import {
-  getMainNavigations as _getMainNavigations,
-  getNotificationMessages as _getNotificationMessages,
-  getUserInterests as _getUserInterests,
-  getInterestWeights as _getInterestWeights,
-} from "./navigation.js";
-import {
-  healthCheck as _healthCheck,
-  debugConnection as _debugConnection,
-  testPageContent as _testPageContent,
-  testTrpcEndpoint as _testTrpcEndpoint,
-} from "./health.js";
+import { formatAuthStatus, getAuthStatus } from "../auth/status.js";
 import type {
   NLobbySession,
-  NLobbyAnnouncement,
-  NLobbyNewsDetail,
-  NLobbyScheduleItem,
-  NLobbyLearningResource,
-  NLobbyRequiredCourse,
-  NLobbyAccountInfo,
-  GoogleCalendarEvent,
   CalendarDateRange,
   CalendarType,
-  ExamOneTimePassword,
-  NavigationMenuCategory,
-  UnreadNewsInfo,
-  NotificationMessage,
-  UserInterest,
-  InterestWeight,
-  LobbyCalendarFilter,
-  SchoolingPageData,
-  SchoolingEntryDetail,
-  DesignatedSchoolPageData,
   DesignatedSchoolSearchOptions,
 } from "../types.js";
-import type { NewsListOptions } from "./news.js";
+import * as account from "./account.js";
+import * as courses from "./courses.js";
+import * as designatedSchool from "./designated-school.js";
+import * as health from "./health.js";
+import * as navigation from "./navigation.js";
+import * as news from "./news.js";
+import * as schedule from "./schedule.js";
+import * as schooling from "./schooling.js";
+import { getStudentCardScreenshot } from "./student-card.js";
 
 const SESSION_FILE = path.join(os.homedir(), ".nlobby", "session");
 
@@ -199,226 +138,168 @@ export class NLobbyApi implements ApiContext {
     logger.info("[SUCCESS] tRPC client cookies set");
   }
 
+  getAuthStatus() {
+    return getAuthStatus(this);
+  }
+
   getCookieStatus(): string {
-    const hasHttpCookies = !!this.httpClient.defaults.headers["Cookie"];
-    const hasNextAuthCookies = this.nextAuth.isAuthenticated();
-    const nextAuthCookies = this.nextAuth.getCookies();
-    const hasTrpcCookies = !!(
-      this.trpcClient as unknown as { allCookies?: string }
-    ).allCookies;
-
-    const httpCookieString = this.httpClient.defaults.headers["Cookie"];
-    const httpCookieLength =
-      typeof httpCookieString === "string" ? httpCookieString.length : 0;
-    const trpcCookieLength =
-      (this.trpcClient as unknown as { allCookies?: string }).allCookies
-        ?.length || 0;
-    const nextAuthCookieHeaderLength =
-      this.nextAuth.getCookieHeader()?.length || 0;
-
-    const cookiesSynced =
-      httpCookieLength === trpcCookieLength && trpcCookieLength > 0;
-
-    return `[INFO] Authentication Status:
-[HTTP] HTTP client: ${hasHttpCookies ? "[SUCCESS] cookies set" : "[ERROR] no cookies"} (${httpCookieLength} chars)
-[DEBUG] tRPC client: ${hasTrpcCookies ? "[SUCCESS] cookies set" : "[ERROR] no cookies"} (${trpcCookieLength} chars)
-[AUTH] NextAuth: ${hasNextAuthCookies ? "[SUCCESS] authenticated" : "[ERROR] not authenticated"} (${nextAuthCookieHeaderLength} chars)
-   - Session token: ${nextAuthCookies.sessionToken ? "[SUCCESS] present" : "[ERROR] missing"}
-   - CSRF token: ${nextAuthCookies.csrfToken ? "[SUCCESS] present" : "[ERROR] missing"}
-   - Callback URL: ${nextAuthCookies.callbackUrl ? "[SUCCESS] present" : "[ERROR] missing"}
-
-Cookie Synchronization: ${cookiesSynced ? "[SUCCESS] synchronized" : "[ERROR] not synchronized"}
-${!cookiesSynced && hasHttpCookies ? "[WARNING] Cookie length mismatch detected - may cause authentication issues" : ""}`;
+    return formatAuthStatus(this.getAuthStatus());
   }
 
   // ---- News ----
-  async getNews(options?: NewsListOptions): Promise<NLobbyAnnouncement[]> {
-    return getNews(this, options);
+  getNews(options?: news.NewsListOptions) {
+    return news.getNews(this, options);
   }
 
-  async getNewsDetail(newsId: string): Promise<NLobbyNewsDetail> {
-    return getNewsDetail(this, newsId);
+  getNewsDetail(newsId: string) {
+    return news.getNewsDetail(this, newsId);
   }
 
-  async markNewsAsRead(id: string): Promise<unknown> {
-    return markNewsAsRead(this, id);
+  markNewsAsRead(id: string) {
+    return news.markNewsAsRead(this, id);
   }
 
-  async getUnreadNewsInfo(): Promise<UnreadNewsInfo> {
-    return getUnreadNewsInfo(this);
+  getUnreadNewsInfo() {
+    return news.getUnreadNewsInfo(this);
   }
 
-  async downloadNewsAttachment(
+  downloadNewsAttachment(
     newsId: string,
     attachmentIndex: number = 0,
     outputDir: string = ".",
-  ): Promise<string> {
-    return downloadNewsAttachment(this, newsId, attachmentIndex, outputDir);
+  ) {
+    return news.downloadNewsAttachment(
+      this,
+      newsId,
+      attachmentIndex,
+      outputDir,
+    );
   }
 
   // ---- Schedule ----
-  async getSchedule(
+  getSchedule(calendarType: CalendarType, dateRange?: CalendarDateRange) {
+    return schedule.getSchedule(this, calendarType, dateRange);
+  }
+
+  getGoogleCalendarEvents(
     calendarType: CalendarType,
     dateRange?: CalendarDateRange,
-  ): Promise<NLobbyScheduleItem[]> {
-    return _getSchedule(this, calendarType, dateRange);
+  ) {
+    return schedule.getGoogleCalendarEvents(this, calendarType, dateRange);
   }
 
-  async getGoogleCalendarEvents(
-    calendarType: CalendarType,
-    dateRange?: CalendarDateRange,
-  ): Promise<GoogleCalendarEvent[]> {
-    return getGoogleCalendarEvents(this, calendarType, dateRange);
+  getScheduleByDate(date?: string) {
+    return schedule.getScheduleByDate(this, date);
   }
 
-  async getScheduleByDate(date?: string): Promise<NLobbyScheduleItem[]> {
-    return _getScheduleByDate(this, date);
+  testCalendarEndpoints(dateRange?: CalendarDateRange) {
+    return schedule.testCalendarEndpoints(this, dateRange);
   }
 
-  async testCalendarEndpoints(dateRange?: CalendarDateRange): Promise<{
-    personal: { success: boolean; count: number; error?: string };
-    school: { success: boolean; count: number; error?: string };
-  }> {
-    return _testCalendarEndpoints(this, dateRange);
+  getLobbyCalendarFilters() {
+    return schedule.getLobbyCalendarFilters(this);
   }
 
-  async getLobbyCalendarFilters(): Promise<LobbyCalendarFilter[]> {
-    return _getLobbyCalendarFilters(this);
-  }
-
-  createDateRange(
-    fromDate: string | Date,
-    toDate: string | Date,
-  ): CalendarDateRange {
-    return createDateRange(fromDate, toDate);
-  }
-
-  createSingleDayRange(date: string | Date): CalendarDateRange {
-    return createSingleDayRange(date);
-  }
-
-  createWeekDateRange(startDate?: string | Date): CalendarDateRange {
-    return createWeekDateRange(startDate);
-  }
-
-  createMonthDateRange(year?: number, month?: number): CalendarDateRange {
-    return createMonthDateRange(year, month);
-  }
+  readonly createDateRange = schedule.createDateRange;
+  readonly createSingleDayRange = schedule.createSingleDayRange;
+  readonly createWeekDateRange = schedule.createWeekDateRange;
+  readonly createMonthDateRange = schedule.createMonthDateRange;
 
   // ---- Courses ----
-  async getRequiredCourses(): Promise<NLobbyRequiredCourse[]> {
-    return _getRequiredCourses(this);
+  getRequiredCourses() {
+    return courses.getRequiredCourses(this);
   }
 
-  async getLearningResources(
-    subject?: string,
-  ): Promise<NLobbyLearningResource[]> {
-    return _getLearningResources(this, subject);
+  getLearningResources(subject?: string) {
+    return courses.getLearningResources(this, subject);
   }
 
-  async isExamDay(date?: Date): Promise<boolean> {
-    return _isExamDay(this, date);
+  isExamDay(date?: Date) {
+    return courses.isExamDay(this, date);
   }
 
-  async finishExamDayMode(): Promise<boolean> {
-    return _finishExamDayMode(this);
+  finishExamDayMode() {
+    return courses.finishExamDayMode(this);
   }
 
-  async getExamOneTimePassword(): Promise<ExamOneTimePassword> {
-    return _getExamOneTimePassword(this);
+  getExamOneTimePassword() {
+    return courses.getExamOneTimePassword(this);
   }
 
   // ---- Account ----
-  async getUserInfo(): Promise<unknown> {
-    return _getUserInfo(this);
+  getUserInfo() {
+    return account.getUserInfo(this);
   }
 
-  async getAccountInfoFromScript(
-    endpoint: string = "/",
-  ): Promise<NLobbyAccountInfo> {
-    return _getAccountInfoFromScript(this, endpoint);
+  getAccountInfoFromScript(endpoint: string = "/") {
+    return account.getAccountInfoFromScript(this, endpoint);
   }
 
-  async getStudentCardScreenshot(): Promise<{
-    base64: string;
-    path: string;
-    studentNo: string;
-    secureHost: string;
-    callbackUrl: string;
-    finalUrl: string;
-    elementSize?: { width: number; height: number };
-  }> {
-    return _getStudentCardScreenshot(this);
+  getStudentCardScreenshot() {
+    return getStudentCardScreenshot(this);
   }
 
-  async updateLastAccess(): Promise<boolean> {
-    return _updateLastAccess(this);
+  updateLastAccess() {
+    return account.updateLastAccess(this);
   }
 
   // ---- Schooling ----
-  async getSchooling(): Promise<SchoolingPageData> {
-    return _getSchooling(this);
+  getSchooling() {
+    return schooling.getSchooling(this);
   }
 
-  async getSchoolingPageHtml(): Promise<string> {
-    return _getSchoolingPageHtml(this);
+  getSchoolingPageHtml() {
+    return schooling.getSchoolingPageHtml(this);
   }
 
-  async getSchoolingDetail(entryId: string): Promise<SchoolingEntryDetail> {
-    return _getSchoolingDetail(this, entryId);
+  getSchoolingDetail(entryId: string) {
+    return schooling.getSchoolingDetail(this, entryId);
   }
 
-  async getSchoolingDetailPageHtml(entryId: string): Promise<string> {
-    return _getSchoolingDetailPageHtml(this, entryId);
+  getSchoolingDetailPageHtml(entryId: string) {
+    return schooling.getSchoolingDetailPageHtml(this, entryId);
   }
 
   // ---- Designated school ----
-  async getDesignatedSchool(
-    options?: DesignatedSchoolSearchOptions,
-  ): Promise<DesignatedSchoolPageData> {
-    return _getDesignatedSchool(this, options);
+  getDesignatedSchool(options?: DesignatedSchoolSearchOptions) {
+    return designatedSchool.getDesignatedSchool(this, options);
   }
 
-  async getDesignatedSchoolPageHtml(
-    options?: DesignatedSchoolSearchOptions,
-  ): Promise<string> {
-    return _getDesignatedSchoolPageHtml(this, options);
+  getDesignatedSchoolPageHtml(options?: DesignatedSchoolSearchOptions) {
+    return designatedSchool.getDesignatedSchoolPageHtml(this, options);
   }
 
   // ---- Navigation ----
-  async getMainNavigations(): Promise<NavigationMenuCategory[]> {
-    return _getMainNavigations(this);
+  getMainNavigations() {
+    return navigation.getMainNavigations(this);
   }
 
-  async getNotificationMessages(): Promise<NotificationMessage[]> {
-    return _getNotificationMessages(this);
+  getNotificationMessages() {
+    return navigation.getNotificationMessages(this);
   }
 
-  async getUserInterests(withIcon: boolean = false): Promise<UserInterest[]> {
-    return _getUserInterests(this, withIcon);
+  getUserInterests(withIcon: boolean = false) {
+    return navigation.getUserInterests(this, withIcon);
   }
 
-  async getInterestWeights(): Promise<InterestWeight[]> {
-    return _getInterestWeights(this);
+  getInterestWeights() {
+    return navigation.getInterestWeights(this);
   }
 
   // ---- Health ----
-  async healthCheck(): Promise<boolean> {
-    return _healthCheck(this);
+  healthCheck() {
+    return health.healthCheck(this);
   }
 
-  async debugConnection(endpoint: string = "/news"): Promise<string> {
-    return _debugConnection(this, endpoint);
+  debugConnection(endpoint: string = "/news") {
+    return health.debugConnection(this, endpoint);
   }
 
-  async testPageContent(
-    endpoint: string = "/news",
-    maxLength: number = 1000,
-  ): Promise<string> {
-    return _testPageContent(this, endpoint, maxLength);
+  testPageContent(endpoint: string = "/news", maxLength: number = 1000) {
+    return health.testPageContent(this, endpoint, maxLength);
   }
 
-  async testTrpcEndpoint(method: string, params?: unknown): Promise<unknown> {
-    return _testTrpcEndpoint(this, method, params);
+  testTrpcEndpoint(method: string, params?: unknown) {
+    return health.testTrpcEndpoint(this, method, params);
   }
 }

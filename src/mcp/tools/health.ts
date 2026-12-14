@@ -1,66 +1,47 @@
-import { textResult } from "../helpers.js";
+import { z } from "zod/v4";
+import { defineTool } from "../tool.js";
+import { errorMessage, errorResult, textResult } from "../helpers.js";
 import type { MCPModule } from "../types.js";
 
 export const healthModule: MCPModule = {
   tools: [
-    {
-      definition: {
-        name: "health_check",
-        description: "Check if N Lobby API connection is working",
-        inputSchema: { type: "object", properties: {} },
+    defineTool({
+      name: "health_check",
+      description: "Check if N Lobby API connection is working",
+      input: z.object({}),
+      run: async (ctx) => {
+        return (await ctx.api.healthCheck())
+          ? textResult("N Lobby API connection: healthy")
+          : errorResult("N Lobby API connection: failed");
       },
-      handler: async (ctx) => {
-        const isHealthy = await ctx.api.healthCheck();
-        return textResult(
-          `N Lobby API connection: ${isHealthy ? "healthy" : "failed"}`,
-        );
-      },
-    },
-    {
-      definition: {
-        name: "debug_connection",
-        description: "Debug N Lobby connection with detailed information",
-        inputSchema: {
-          type: "object",
-          properties: {
-            endpoint: {
-              type: "string",
-              description: "Endpoint to test (default: /news)",
-              default: "/news",
-            },
-          },
-        },
-      },
-      handler: async (ctx, args) => {
-        const { endpoint } = (args ?? {}) as { endpoint?: string };
+    }),
+    defineTool({
+      name: "debug_connection",
+      description: "Debug N Lobby connection with detailed information",
+      input: z.object({
+        endpoint: z
+          .string()
+          .default("/news")
+          .describe("Endpoint to test (default: /news)"),
+      }),
+      run: async (ctx, { endpoint }) => {
         return textResult(await ctx.api.debugConnection(endpoint || "/news"));
       },
-    },
-    {
-      definition: {
-        name: "test_page_content",
-        description: "Test page content retrieval and show sample content",
-        inputSchema: {
-          type: "object",
-          properties: {
-            endpoint: {
-              type: "string",
-              description: "Endpoint to test (default: /news)",
-              default: "/news",
-            },
-            length: {
-              type: "number",
-              description: "Number of characters to show (default: 1000)",
-              default: 1000,
-            },
-          },
-        },
-      },
-      handler: async (ctx, args) => {
-        const { endpoint, length } = (args ?? {}) as {
-          endpoint?: string;
-          length?: number;
-        };
+    }),
+    defineTool({
+      name: "test_page_content",
+      description: "Test page content retrieval and show sample content",
+      input: z.object({
+        endpoint: z
+          .string()
+          .default("/news")
+          .describe("Endpoint to test (default: /news)"),
+        length: z
+          .number()
+          .default(1000)
+          .describe("Number of characters to show (default: 1000)"),
+      }),
+      run: async (ctx, { endpoint, length }) => {
         const testEndpoint = endpoint || "/news";
         const sampleContent = await ctx.api.testPageContent(
           testEndpoint,
@@ -70,32 +51,23 @@ export const healthModule: MCPModule = {
           `Sample content from ${testEndpoint}:\n\n${sampleContent}`,
         );
       },
-    },
-    {
-      definition: {
-        name: "test_trpc_endpoint",
-        description: "Test specific tRPC endpoint with detailed response",
-        inputSchema: {
-          type: "object",
-          properties: {
-            method: {
-              type: "string",
-              description:
-                "tRPC method to test (e.g., news.getUnreadNewsCount, user.updateLastAccess)",
-              default: "user.updateLastAccess",
-            },
-            params: {
-              type: "string",
-              description: "JSON string of parameters (optional)",
-            },
-          },
-        },
-      },
-      handler: async (ctx, args) => {
-        const { method, params } = (args ?? {}) as {
-          method?: string;
-          params?: string;
-        };
+    }),
+    defineTool({
+      name: "test_trpc_endpoint",
+      description: "Test specific tRPC endpoint with detailed response",
+      input: z.object({
+        method: z
+          .string()
+          .default("user.updateLastAccess")
+          .describe(
+            "tRPC method to test (e.g., news.getUnreadNewsCount, user.updateLastAccess)",
+          ),
+        params: z
+          .string()
+          .optional()
+          .describe("JSON string of parameters (optional)"),
+      }),
+      run: async (ctx, { method, params }) => {
         const trpcMethod = method || "user.updateLastAccess";
 
         try {
@@ -108,11 +80,11 @@ export const healthModule: MCPModule = {
             `Result of ${trpcMethod} with params ${JSON.stringify(parsedParams)}:\n\n${JSON.stringify(result, null, 2)}`,
           );
         } catch (error) {
-          return textResult(
-            `Error testing tRPC endpoint ${trpcMethod}: ${error instanceof Error ? error.message : "Unknown error"}`,
+          return errorResult(
+            `Error testing tRPC endpoint ${trpcMethod}: ${errorMessage(error)}`,
           );
         }
       },
-    },
+    }),
   ],
 };

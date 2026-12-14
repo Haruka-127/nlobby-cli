@@ -1,4 +1,4 @@
-import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import type { NLobbyApi } from "../api/index.js";
 import type { BrowserAuth } from "../auth/browser.js";
 import type { CredentialManager } from "../auth/credentials.js";
@@ -9,12 +9,7 @@ export interface MCPContext {
   credentialManager: CredentialManager;
 }
 
-export type ToolHandlerResult = {
-  content: Array<
-    | { type: "text"; text: string }
-    | { type: "image"; mimeType: string; data: string }
-  >;
-};
+export type ToolHandlerResult = CallToolResult;
 
 export interface MCPTool {
   definition: Tool;

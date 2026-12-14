@@ -1,0 +1,49 @@
+// Jest Snapshot v1, https://goo.gl/fbAQLP
+
+exports[`tool and resource identifiers are unique and stable 1`] = `
+[
+  "get_news",
+  "get_news_detail",
+  "mark_news_as_read",
+  "get_unread_news_info",
+  "download_news_attachment",
+  "get_account_info",
+  "get_student_card_screenshot",
+  "update_last_access",
+  "get_schooling",
+  "get_schooling_detail",
+  "get_designated_school",
+  "get_required_courses",
+  "get_learning_resources",
+  "get_schedule",
+  "get_calendar_events",
+  "test_calendar_endpoints",
+  "get_calendar_filters",
+  "check_exam_day",
+  "finish_exam_day_mode",
+  "get_exam_otp",
+  "get_navigation_menus",
+  "get_notifications",
+  "get_user_interests",
+  "get_interest_weights",
+  "set_cookies",
+  "check_cookies",
+  "verify_authentication",
+  "interactive_login",
+  "login_help",
+  "health_check",
+  "debug_connection",
+  "test_page_content",
+  "test_trpc_endpoint",
+]
+`;
+
+exports[`tool and resource identifiers are unique and stable 2`] = `
+[
+  "nlobby://news",
+  "nlobby://schedule",
+  "nlobby://user-profile",
+  "nlobby://required-courses",
+  "nlobby://learning-resources",
+]
+`;

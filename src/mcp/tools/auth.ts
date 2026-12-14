@@ -1,14 +1,13 @@
+import { z } from "zod/v4";
+import { defineTool } from "../tool.js";
 import { textResult } from "../helpers.js";
-import type { MCPContext, MCPModule } from "../types.js";
+import { formatAuthStatus, type AuthStatus } from "../../auth/status.js";
+import type { MCPModule } from "../types.js";
 
-function getAuthenticationRecommendations(ctx: MCPContext): string {
-  const authStatus = ctx.api.getCookieStatus();
+function getAuthenticationRecommendations(status: AuthStatus): string {
   const recommendations: string[] = [];
 
-  if (
-    authStatus.includes("[ERROR] no cookies") &&
-    authStatus.includes("[ERROR] not authenticated")
-  ) {
+  if ((!status.httpLength || !status.trpcLength) && !status.authenticated) {
     recommendations.push(
       "1. Run interactive_login to authenticate with N Lobby",
     );
@@ -18,15 +17,12 @@ function getAuthenticationRecommendations(ctx: MCPContext): string {
     recommendations.push(
       '3. Wait for the "Login successful" message before proceeding',
     );
-  } else if (authStatus.includes("[ERROR] not synchronized")) {
+  } else if (!status.synchronized) {
     recommendations.push("1. Cookie synchronization issue detected");
     recommendations.push(
       "2. Try running interactive_login again to refresh all cookies",
     );
-  } else if (
-    authStatus.includes("[SUCCESS] authenticated") &&
-    authStatus.includes("[SUCCESS] synchronized")
-  ) {
+  } else if (status.authenticated) {
     recommendations.push("1. Authentication appears to be working correctly");
     recommendations.push(
       "2. If endpoints are still failing, the issue may be server-side",
@@ -44,96 +40,71 @@ function getAuthenticationRecommendations(ctx: MCPContext): string {
 
 export const authModule: MCPModule = {
   tools: [
-    {
-      definition: {
-        name: "set_cookies",
-        description: "Set authentication cookies for N Lobby access",
-        inputSchema: {
-          type: "object",
-          properties: {
-            cookies: {
-              type: "string",
-              description: "Cookie string from authenticated N Lobby session",
-            },
-          },
-          required: ["cookies"],
-        },
-      },
-      handler: async (ctx, args) => {
-        const { cookies } = (args ?? {}) as { cookies: string };
+    defineTool({
+      name: "set_cookies",
+      description: "Set authentication cookies for N Lobby access",
+      input: z.object({
+        cookies: z
+          .string()
+          .describe("Cookie string from authenticated N Lobby session"),
+      }),
+      run: (ctx, { cookies }) => {
         ctx.api.setCookies(cookies);
         return textResult(
           "Authentication cookies have been set. You can now access real N Lobby data.",
         );
       },
-    },
-    {
-      definition: {
-        name: "check_cookies",
-        description: "Check if authentication cookies are set",
-        inputSchema: { type: "object", properties: {} },
-      },
-      handler: async (ctx) => {
+    }),
+    defineTool({
+      name: "check_cookies",
+      description: "Check if authentication cookies are set",
+      input: z.object({}),
+      run: (ctx) => {
         return textResult(`Cookie status: ${ctx.api.getCookieStatus()}`);
       },
-    },
-    {
-      definition: {
-        name: "verify_authentication",
-        description:
-          "Verify authentication status and cookie synchronization across all clients",
-        inputSchema: { type: "object", properties: {} },
-      },
-      handler: async (ctx) => {
-        const authStatus = ctx.api.getCookieStatus();
+    }),
+    defineTool({
+      name: "verify_authentication",
+      description:
+        "Verify authentication status and cookie synchronization across all clients",
+      input: z.object({}),
+      run: (ctx) => {
+        const status = ctx.api.getAuthStatus();
         return textResult(
-          `[INFO] Authentication Verification Report\n\n${authStatus}\n\n[LOG] Recommendations:\n${getAuthenticationRecommendations(ctx)}`,
+          `[INFO] Authentication Verification Report\n\n${formatAuthStatus(status)}\n\n[LOG] Recommendations:\n${getAuthenticationRecommendations(status)}`,
         );
       },
-    },
-    {
-      definition: {
-        name: "interactive_login",
-        description:
-          "Open browser for manual login to N Lobby (no credentials required)",
-        inputSchema: { type: "object", properties: {} },
-      },
-      handler: async (ctx) => {
+    }),
+    defineTool({
+      name: "interactive_login",
+      description:
+        "Open browser for manual login to N Lobby (no credentials required)",
+      input: z.object({}),
+      errorPrefix: "[ERROR] Interactive login failed",
+      run: async (ctx) => {
         try {
           await ctx.browserAuth.initializeBrowser();
           const extractedCookies = await ctx.browserAuth.interactiveLogin();
           ctx.api.setCookies(extractedCookies.allCookies);
-          await ctx.browserAuth.close();
 
           return textResult(
             `[SUCCESS] Successfully logged in to N Lobby!\n\nExtracted cookies:\n- Session Token: ${extractedCookies.sessionToken ? "present" : "missing"}\n- CSRF Token: ${extractedCookies.csrfToken ? "present" : "missing"}\n- Callback URL: ${extractedCookies.callbackUrl || "not set"}\n\nYou can now access real N Lobby data using other tools.`,
           );
-        } catch (error) {
+        } finally {
           await ctx.browserAuth.close();
-          return textResult(
-            `[ERROR] Interactive login failed: ${error instanceof Error ? error.message : "Unknown error"}`,
-          );
         }
       },
-    },
-    {
-      definition: {
-        name: "login_help",
-        description: "Get help and troubleshooting tips for N Lobby login",
-        inputSchema: {
-          type: "object",
-          properties: {
-            email: {
-              type: "string",
-              description:
-                "Your email address (optional, for personalized help)",
-            },
-          },
-        },
-      },
-      handler: async (ctx, args) => {
-        const { email } = (args ?? {}) as { email?: string };
-
+    }),
+    defineTool({
+      name: "login_help",
+      description: "Get help and troubleshooting tips for N Lobby login",
+      input: z.object({
+        email: z
+          .string()
+          .optional()
+          .describe("Your email address (optional, for personalized help)"),
+      }),
+      run: (ctx, { email }) => {
         let helpMessage = `[LOGIN] N Lobby Login Help\n\n`;
 
         if (email) {
@@ -160,6 +131,6 @@ export const authModule: MCPModule = {
 
         return textResult(helpMessage);
       },
-    },
+    }),
   ],
 };

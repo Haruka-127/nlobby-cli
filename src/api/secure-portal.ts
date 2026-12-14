@@ -116,7 +116,25 @@ export async function resolveSecurePortalContext(
   return { studentNo, secureHost, callbackUrl, targetUrl, cookies };
 }
 
-export async function fetchSecurePortalPage(options: {
+export async function loadPortalPage(ctx: ApiContext, portalPath: string) {
+  const { cookies, ...portal } = await resolveSecurePortalContext(
+    ctx,
+    portalPath,
+  );
+  const page = await fetchSecurePortalPage({
+    startUrl: portal.callbackUrl,
+    cookies,
+    waitForSelector: "#main",
+  });
+
+  return {
+    html: page.mainHtml || page.html,
+    finalUrl: page.finalUrl,
+    portal,
+  };
+}
+
+async function fetchSecurePortalPage(options: {
   startUrl: string;
   cookies: CookieParam[];
   waitForSelector?: string;

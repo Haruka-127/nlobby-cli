@@ -6,9 +6,8 @@ const legacyMcpMode = args.length === 0 && !process.stdin.isTTY;
 
 async function main() {
   if (explicitServe || legacyMcpMode) {
-    const { NLobbyMCPServer } = await import("./mcp/server.js");
-    const server = new NLobbyMCPServer();
-    await server.start();
+    const { startMcpServer } = await import("./mcp/index.js");
+    await startMcpServer();
   } else {
     const { runCli } = await import("./cli/index.js");
     await runCli();

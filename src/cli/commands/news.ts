@@ -1,3 +1,4 @@
+import { markArticlesAsRead, selectNews } from "../../domain/news.js";
 import { Command } from "commander";
 import { NLobbyApi } from "../../api/index.js";
 import type { NewsTab } from "../../api/news.js";
@@ -14,43 +15,11 @@ async function listNews(
     json?: boolean;
   },
 ): Promise<void> {
-  let items = await api.getNews({ tab: opts.tab });
-
-  if (opts.unread) {
-    items = items.filter((i) => i.isUnread);
-  }
-
-  if (opts.category) {
-    const cat = opts.category.toLowerCase();
-    items = items.filter(
-      (i) =>
-        i.category.toLowerCase().includes(cat) ||
-        (i.menuName ?? "").toLowerCase().includes(cat),
-    );
-  }
-
-  switch (opts.sort) {
-    case "oldest":
-      items.sort(
-        (a, b) =>
-          new Date(a.publishedAt).getTime() - new Date(b.publishedAt).getTime(),
-      );
-      break;
-    case "title-asc":
-      items.sort((a, b) => a.title.localeCompare(b.title));
-      break;
-    case "title-desc":
-      items.sort((a, b) => b.title.localeCompare(a.title));
-      break;
-    default:
-      items.sort(
-        (a, b) =>
-          new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime(),
-      );
-  }
-
-  const limit = parseInt(opts.limit, 10);
-  items = items.slice(0, limit);
+  const items = selectNews(await api.getNews({ tab: opts.tab }), {
+    ...opts,
+    categoryMatch: "partial",
+    limit: parseInt(opts.limit, 10),
+  });
 
   if (opts.json) {
     console.log(JSON.stringify(items, null, 2));
@@ -162,19 +131,9 @@ export function buildNewsCommand(api: NLobbyApi): Command {
     .command("read <ids...>")
     .description("Mark one or more news articles as read")
     .action(async (ids: string[]) => {
-      const errors: { id: string; error: string }[] = [];
-      const success: string[] = [];
-      for (const id of ids) {
-        try {
-          await api.markNewsAsRead(id);
-          success.push(id);
-        } catch (err) {
-          errors.push({
-            id,
-            error: err instanceof Error ? err.message : String(err),
-          });
-        }
-      }
+      const { success, errors } = await markArticlesAsRead(ids, (id) =>
+        api.markNewsAsRead(id),
+      );
       if (success.length > 0) {
         console.log(`[OK] Marked as read: ${success.join(", ")}`);
       }

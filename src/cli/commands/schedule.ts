@@ -1,6 +1,10 @@
 import { Command } from "commander";
 import { NLobbyApi } from "../../api/index.js";
-import { CalendarType } from "../../types.js";
+import {
+  createWeekDateRange,
+  getCalendarType,
+  resolveCalendarRange,
+} from "../../domain/calendar.js";
 import {
   formatSchedule,
   formatCalendarEvents,
@@ -52,37 +56,8 @@ export function buildCalendarCommand(api: NLobbyApi): Command {
         json?: boolean;
       }) => {
         try {
-          const calType =
-            opts.type === "school"
-              ? CalendarType.SCHOOL
-              : CalendarType.PERSONAL;
-
-          let dateRange;
-          if (opts.period) {
-            switch (opts.period) {
-              case "today":
-                dateRange = api.createSingleDayRange(new Date());
-                break;
-              case "week":
-                dateRange = api.createWeekDateRange();
-                break;
-              case "month":
-                dateRange = api.createMonthDateRange();
-                break;
-              default:
-                console.error(
-                  '[FAIL] Invalid period. Use "today", "week", or "month".',
-                );
-                process.exit(1);
-            }
-          } else if (opts.from && opts.to) {
-            dateRange = api.createDateRange(opts.from, opts.to);
-          } else if (opts.from) {
-            dateRange = api.createSingleDayRange(opts.from);
-          } else {
-            dateRange = api.createWeekDateRange();
-          }
-
+          const calType = getCalendarType(opts.type);
+          const dateRange = resolveCalendarRange(opts) ?? createWeekDateRange();
           const events = await api.getGoogleCalendarEvents(calType, dateRange);
           if (opts.json) {
             console.log(JSON.stringify(events, null, 2));
@@ -104,12 +79,7 @@ export function buildCalendarCommand(api: NLobbyApi): Command {
     .option("--json", "Output raw JSON")
     .action(async (opts: { from?: string; to?: string; json?: boolean }) => {
       try {
-        const dateRange =
-          opts.from && opts.to
-            ? api.createDateRange(opts.from, opts.to)
-            : opts.from
-              ? api.createSingleDayRange(opts.from)
-              : undefined;
+        const dateRange = resolveCalendarRange(opts);
         const result = await api.testCalendarEndpoints(dateRange);
         if (opts.json) {
           console.log(JSON.stringify(result, null, 2));

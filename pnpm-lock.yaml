@@ -30,7 +30,7 @@ importers:
         specifier: ^24.12.1
         version: 24.19.0(typescript@5.9.2)
       zod:
-        specifier: ^3.22.4
+        specifier: ^3.25.76
         version: 3.25.76
     devDependencies:
       '@eslint/js':

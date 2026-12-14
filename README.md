@@ -191,12 +191,13 @@ For any MCP-compatible client, use:
 
 ### MCP Resources
 
-| URI                         | Description                               |
-| --------------------------- | ----------------------------------------- |
-| `nlobby://news`             | School news and notices                   |
-| `nlobby://schedule`         | Daily class schedule and events           |
-| `nlobby://required-courses` | Required courses and academic information |
-| `nlobby://user-profile`     | Current user information                  |
+| URI                           | Description                               |
+| ----------------------------- | ----------------------------------------- |
+| `nlobby://news`               | School news and notices                   |
+| `nlobby://schedule`           | Daily class schedule and events           |
+| `nlobby://required-courses`   | Required courses and academic information |
+| `nlobby://learning-resources` | Learning materials and assignments        |
+| `nlobby://user-profile`       | Current user information                  |
 
 ### MCP Tools
 
@@ -212,12 +213,13 @@ For any MCP-compatible client, use:
 
 #### News
 
-| Tool                   | Key Parameters               | Description                           |
-| ---------------------- | ---------------------------- | ------------------------------------- |
-| `get_news`             | `category?` `limit?` `sort?` | Retrieve school news with filtering   |
-| `get_news_detail`      | `newsId` `markAsRead?`       | Full detail for a specific article    |
-| `mark_news_as_read`    | `ids` (array)                | Mark articles as read                 |
-| `get_unread_news_info` |                              | Unread count and important-news flags |
+| Tool                       | Key Parameters                      | Description                               |
+| -------------------------- | ----------------------------------- | ----------------------------------------- |
+| `get_news`                 | `category?` `limit?` `sort?` `tab?` | Retrieve school news with filtering       |
+| `get_news_detail`          | `newsId` `markAsRead?`              | Full detail for a specific article        |
+| `mark_news_as_read`        | `ids` (array)                       | Mark articles as read                     |
+| `get_unread_news_info`     |                                     | Unread count and important-news flags     |
+| `download_news_attachment` | `newsId` `index?` `outputDir?`      | Download an attachment (zero-based index) |
 
 #### Schedule & Calendar
 
@@ -230,12 +232,21 @@ For any MCP-compatible client, use:
 
 #### Courses & Exams
 
-| Tool                   | Key Parameters                   | Description                             |
-| ---------------------- | -------------------------------- | --------------------------------------- |
-| `get_required_courses` | `grade?` `semester?` `category?` | Required courses with progress tracking |
-| `check_exam_day`       | `date?`                          | Check if a date is an exam day          |
-| `finish_exam_day_mode` |                                  | End exam day mode                       |
-| `get_exam_otp`         |                                  | Get one-time password for exam          |
+| Tool                     | Key Parameters                   | Description                               |
+| ------------------------ | -------------------------------- | ----------------------------------------- |
+| `get_required_courses`   | `grade?` `semester?` `category?` | Required courses with progress tracking   |
+| `get_learning_resources` | `subject?`                       | Learning materials and unfinished reports |
+| `check_exam_day`         | `date?`                          | Check if a date is an exam day            |
+| `finish_exam_day_mode`   |                                  | End exam day mode                         |
+| `get_exam_otp`           |                                  | Get one-time password for exam            |
+
+#### Student portal
+
+| Tool                    | Key parameters                                      | Description                   |
+| ----------------------- | --------------------------------------------------- | ----------------------------- |
+| `get_schooling`         | `html_only?`                                        | Schooling schedule            |
+| `get_schooling_detail`  | `entry_id` `html_only?`                             | Schooling application details |
+| `get_designated_school` | `page?` `prefectures?` `school_types?` `html_only?` | Designated school search      |
 
 #### Account & Navigation
 
@@ -310,27 +321,22 @@ src/
 ├── config.ts             # Configuration management
 ├── logger.ts             # Logging utilities
 ├── trpc-client.ts        # tRPC client for API calls
-├── types.ts              # TypeScript type definitions
+├── types/                # Domain types re-exported by types.ts
+├── domain/               # News and course filters, calendar ranges
 ├── api/
-│   ├── index.ts          # NLobbyApi facade + session persistence
-│   ├── context.ts        # ApiContext interface
-│   ├── shared.ts         # Shared utilities (fetchRenderedHtml, …)
-│   ├── news.ts           # News functions
-│   ├── schedule.ts       # Schedule / calendar functions
-│   ├── courses.ts        # Course / exam functions
-│   ├── account.ts        # Account info / student card functions
-│   ├── navigation.ts     # Navigation / notification / interest functions
-│   └── health.ts         # Health check / debug functions
-├── auth/
-│   ├── browser.ts        # Puppeteer browser authentication
-│   ├── nextauth.ts       # NextAuth.js session handling
-│   └── credentials.ts    # Credential validation and guidance
-├── cli/
-│   ├── index.ts          # Commander program wiring
-│   ├── commands/         # login, news, schedule, courses, profile, health, serve
-│   └── formatters/       # Human-readable output formatters
+│   ├── index.ts          # NLobbyApi facade and session persistence
+│   ├── news/             # Flight, HTML and unread news parsing
+│   ├── parsers/          # Schooling and designated school HTML
+│   └── secure-portal.ts  # Browser-backed student portal access
+├── auth/                 # Browser login, NextAuth and status formatting
+├── cli/                  # Commander commands and terminal formatters
 └── mcp/
-    └── server.ts         # MCP server (28 tools, 4 resources)
+    ├── index.ts          # Application dependencies and stdio transport
+    ├── server.ts         # MCP protocol handlers
+    ├── registry.ts       # Tool and resource registration
+    ├── tool.ts           # Schema generation, argument validation and errors
+    ├── tools/            # 33 tools in 10 feature modules
+    └── resources/        # 5 JSON resources
 ```
 
 ---
@@ -343,16 +349,21 @@ src/
 pnpm run build   # Build (esbuild bundle + tsc type declarations)
 pnpm run dev     # Watch mode
 pnpm run start   # Start MCP server
+pnpm test        # Offline tests with mocks and the MCP in-memory transport
 pnpm run lint    # Lint
 pnpm run format  # Format
 ```
 
+### Adding a tool
+
+Use `defineTool` in the matching feature module under `src/mcp/tools/`. Its Zod object determines the public JSON Schema, handler argument types and runtime defaults. Register new feature modules in `tools/index.ts`. Validation and execution errors return `isError: true`. Unknown tool and resource identifiers are protocol errors.
+
 ### Security Notes
 
 - CLI cookies are stored in `~/.nlobby/session` (plain text — protect accordingly)
-- MCP mode keeps all authentication tokens in memory only
-- Browser automation is used only for authentication, not data scraping
-- No sensitive data is logged
+- MCP loads the CLI session on startup. Credentials supplied through MCP are kept in memory.
+- Login, schooling, designated school search and student card capture use Puppeteer.
+- Debug output can include personal data. Keep it private.
 
 ---
 

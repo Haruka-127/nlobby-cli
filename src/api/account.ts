@@ -1,13 +1,7 @@
 import type { ApiContext } from "./context.js";
 import { fetchRenderedHtml } from "./shared.js";
 import { logger } from "../logger.js";
-import type { NLobbyAccountInfo, StandardApiResponse } from "../types.js";
-import {
-  buildPuppeteerCookies,
-  buildSecurePortalCallbackUrl,
-  captureSecurePortalElement,
-  resolveSecureHostFromStudentNo,
-} from "./secure-portal.js";
+import type { NLobbyAccountInfo, NLobbyApiResponse } from "../types.js";
 
 type UnknownObject = Record<string, unknown>;
 
@@ -205,7 +199,7 @@ function buildAccountInfoFromSession(
 
 export async function getUserInfo(ctx: ApiContext): Promise<unknown> {
   try {
-    const response = await ctx.httpClient.get<StandardApiResponse>("/api/user");
+    const response = await ctx.httpClient.get<NLobbyApiResponse>("/api/user");
 
     if (!response.data.success) {
       throw new Error(response.data.error || "Failed to fetch user info");
@@ -292,63 +286,6 @@ export async function getAccountInfoFromScript(
       }`,
     );
   }
-}
-
-export async function getStudentCardScreenshot(ctx: ApiContext): Promise<{
-  base64: string;
-  path: string;
-  studentNo: string;
-  secureHost: string;
-  callbackUrl: string;
-  finalUrl: string;
-  elementSize?: { width: number; height: number };
-}> {
-  const accountInfo = await getAccountInfoFromScript(ctx, "/");
-  const studentNo = accountInfo.studentNo;
-
-  if (!studentNo || studentNo.length < 3) {
-    throw new Error(
-      "Student number is missing from account information. Ensure you are authenticated and try again.",
-    );
-  }
-
-  const secureHost = resolveSecureHostFromStudentNo(studentNo);
-  const { callbackUrl } = buildSecurePortalCallbackUrl(
-    secureHost,
-    "/mypage/student_card/index",
-  );
-
-  const cookieHeader = ctx.httpClient.defaults.headers["Cookie"];
-
-  if (!cookieHeader) {
-    throw new Error(
-      "Authentication cookies are not set. Use the set_cookies tool or interactive_login first.",
-    );
-  }
-
-  const cookieParams = buildPuppeteerCookies(cookieHeader, "nlobby.nnn.ed.jp");
-  if (cookieParams.length === 0) {
-    throw new Error(
-      "Failed to parse authentication cookies for browser session.",
-    );
-  }
-
-  const screenshotResult = await captureSecurePortalElement({
-    startUrl: callbackUrl,
-    waitForSelector: "#main",
-    screenshotName: `student-card-${Date.now()}.png`,
-    cookies: cookieParams,
-  });
-
-  return {
-    base64: screenshotResult.base64,
-    path: screenshotResult.path,
-    studentNo,
-    secureHost,
-    callbackUrl,
-    finalUrl: screenshotResult.finalUrl,
-    elementSize: screenshotResult.elementSize,
-  };
 }
 
 export async function updateLastAccess(ctx: ApiContext): Promise<boolean> {

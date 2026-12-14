@@ -26,9 +26,6 @@ export class Logger {
     this.logLevel = level;
   }
 
-  /** @deprecated No longer needed; default is already quiet. */
-  forceProductionMode(): void {}
-
   private log(level: LogLevel, message: string, ...args: unknown[]): void {
     if (level < this.logLevel) {
       return;

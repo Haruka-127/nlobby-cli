@@ -53,6 +53,10 @@ export class TRPCClient {
     this.setupInterceptors();
   }
 
+  get cookieLength(): number {
+    return this.allCookies.length;
+  }
+
   setAllCookies(cookies: string): void {
     if (!cookies || cookies.trim() === "") {
       logger.warn("[WARNING] Empty cookies provided to tRPC client");

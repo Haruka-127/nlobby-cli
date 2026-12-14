@@ -1,3 +1,11 @@
+import { CalendarType } from "../types.js";
+import { createSingleDayRange } from "../domain/calendar.js";
+export {
+  createDateRange,
+  createSingleDayRange,
+  createWeekDateRange,
+  createMonthDateRange,
+} from "../domain/calendar.js";
 import type { ApiContext } from "./context.js";
 import { logger } from "../logger.js";
 import { HttpClientError } from "../http-client.js";
@@ -5,9 +13,7 @@ import type {
   NLobbyScheduleItem,
   GoogleCalendarEvent,
   CalendarDateRange,
-  CalendarType,
   CalendarApiResponse,
-  ApiResponseData,
   CalendarEvent,
   LobbyCalendarFilter,
 } from "../types.js";
@@ -114,23 +120,19 @@ export async function getGoogleCalendarEvents(
   calendarType: CalendarType,
   dateRange?: CalendarDateRange,
 ): Promise<GoogleCalendarEvent[]> {
-  // Import CalendarType enum value
-  const { CalendarType: CT } = await import("../types.js");
-
   try {
     logger.info(
       `[INFO] Fetching Google Calendar events for ${calendarType}...`,
     );
 
-    const defaultRange = getDefaultDateRange();
-    const range = dateRange || defaultRange;
+    const range = dateRange ?? getDefaultDateRange();
 
     logger.info(
       `[INFO] Date range: ${range.from.toISOString()} to ${range.to.toISOString()}`,
     );
 
     const endpoint =
-      calendarType === CT.PERSONAL
+      calendarType === CalendarType.PERSONAL
         ? "/api/trpc/calendar.getGoogleCalendarEvents"
         : "/api/trpc/calendar.getLobbyCalendarEvents";
 
@@ -149,7 +151,7 @@ export async function getGoogleCalendarEvents(
     });
 
     let calendarEvents: GoogleCalendarEvent[] = [];
-    const responseData = response.data as ApiResponseData;
+    const responseData = response.data;
 
     if (responseData?.result?.data?.gcal) {
       calendarEvents = responseData.result.data.gcal;
@@ -221,8 +223,6 @@ export async function getScheduleByDate(
   ctx: ApiContext,
   date?: string,
 ): Promise<NLobbyScheduleItem[]> {
-  const { CalendarType: CT } = await import("../types.js");
-
   let dateRange: CalendarDateRange;
 
   if (date) {
@@ -231,17 +231,12 @@ export async function getScheduleByDate(
       throw new Error(`Invalid date format: ${date}`);
     }
 
-    const from = new Date(targetDate);
-    from.setHours(0, 0, 0, 0);
-    const to = new Date(targetDate);
-    to.setHours(23, 59, 59, 999);
-
-    dateRange = { from, to };
+    dateRange = createSingleDayRange(targetDate);
   } else {
     dateRange = getDefaultDateRange();
   }
 
-  return getSchedule(ctx, CT.PERSONAL, dateRange);
+  return getSchedule(ctx, CalendarType.PERSONAL, dateRange);
 }
 
 export async function testCalendarEndpoints(
@@ -251,8 +246,6 @@ export async function testCalendarEndpoints(
   personal: { success: boolean; count: number; error?: string };
   school: { success: boolean; count: number; error?: string };
 }> {
-  const { CalendarType: CT } = await import("../types.js");
-
   const range = dateRange || getDefaultDateRange();
   const results: {
     personal: { success: boolean; count: number; error?: string };
@@ -265,7 +258,7 @@ export async function testCalendarEndpoints(
   try {
     const personalEvents = await getGoogleCalendarEvents(
       ctx,
-      CT.PERSONAL,
+      CalendarType.PERSONAL,
       range,
     );
     results.personal.success = true;
@@ -276,7 +269,11 @@ export async function testCalendarEndpoints(
   }
 
   try {
-    const schoolEvents = await getGoogleCalendarEvents(ctx, CT.SCHOOL, range);
+    const schoolEvents = await getGoogleCalendarEvents(
+      ctx,
+      CalendarType.SCHOOL,
+      range,
+    );
     results.school.success = true;
     results.school.count = schoolEvents.length;
   } catch (error) {
@@ -306,77 +303,4 @@ export async function getLobbyCalendarFilters(
     logger.error("[ERROR] getLobbyCalendarFilters failed:", error);
     throw error;
   }
-}
-
-// ---- Date range helpers ----
-
-export function createDateRange(
-  fromDate: string | Date,
-  toDate: string | Date,
-): CalendarDateRange {
-  const from = typeof fromDate === "string" ? new Date(fromDate) : fromDate;
-  const to = typeof toDate === "string" ? new Date(toDate) : toDate;
-
-  if (isNaN(from.getTime()) || isNaN(to.getTime())) {
-    throw new Error("Invalid date format provided");
-  }
-
-  const diffTime = to.getTime() - from.getTime();
-  const diffDays = diffTime / (1000 * 60 * 60 * 24);
-
-  if (diffDays < 1) {
-    throw new Error(
-      'To date must be at least 1 day after from date. For single day queries, use period="today" or single from_date parameter.',
-    );
-  }
-
-  return { from, to };
-}
-
-export function createSingleDayRange(date: string | Date): CalendarDateRange {
-  const targetDate = typeof date === "string" ? new Date(date) : date;
-
-  if (isNaN(targetDate.getTime())) {
-    throw new Error("Invalid date format provided");
-  }
-
-  const from = new Date(targetDate);
-  from.setHours(0, 0, 0, 0);
-
-  const to = new Date(targetDate);
-  to.setHours(23, 59, 59, 999);
-
-  return { from, to };
-}
-
-export function createWeekDateRange(
-  startDate?: string | Date,
-): CalendarDateRange {
-  const start = startDate
-    ? typeof startDate === "string"
-      ? new Date(startDate)
-      : startDate
-    : new Date();
-
-  start.setHours(0, 0, 0, 0);
-
-  const end = new Date(start);
-  end.setDate(end.getDate() + 6);
-  end.setHours(23, 59, 59, 999);
-
-  return { from: start, to: end };
-}
-
-export function createMonthDateRange(
-  year?: number,
-  month?: number,
-): CalendarDateRange {
-  const now = new Date();
-  const targetYear = year || now.getFullYear();
-  const targetMonth = month !== undefined ? month : now.getMonth();
-
-  const from = new Date(targetYear, targetMonth, 1, 0, 0, 0, 0);
-  const to = new Date(targetYear, targetMonth + 1, 0, 23, 59, 59, 999);
-
-  return { from, to };
 }
