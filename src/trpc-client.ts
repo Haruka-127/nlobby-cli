@@ -34,11 +34,13 @@ export class TRPCClient {
   constructor(
     nextAuth: NextAuthHandler,
     private readonly beforeRequest?: () => Promise<void>,
+    refreshSession?: () => Promise<unknown>,
   ) {
     this.nextAuth = nextAuth;
     this.httpClient = new HttpClient({
       baseURL: `${CONFIG.nlobby.baseUrl}/api/trpc`,
       timeout: 15000,
+      refreshSession,
       headers: {
         "Content-Type": "application/json",
         "User-Agent": CONFIG.userAgent,
@@ -157,14 +159,13 @@ export class TRPCClient {
           logger.error(
             "[BLOCKED] Authentication failed - NextAuth session may be expired",
           );
-          throw new Error(
-            "Authentication expired. Please re-authenticate with NextAuth cookies.",
-          );
+          err.message = "Session expired. Run nlobby login.";
+          throw err;
         } else if (err?.response?.status === 403) {
           logger.error("[BLOCKED] Access forbidden - insufficient permissions");
-          throw new Error(
-            "Access forbidden. Check your permissions or re-authenticate.",
-          );
+          err.message =
+            "Access forbidden. Check your permissions or re-authenticate.";
+          throw err;
         } else if (err?.response?.status === 404) {
           logger.error("[BLOCKED] tRPC endpoint not found");
           err.message = "tRPC endpoint not found. The API may have changed.";
@@ -255,6 +256,13 @@ export class TRPCClient {
           `[SUCCESS] tRPC ${method} GET response status: ${getResponse.status}`,
         );
 
+        if (
+          !getResponse.data ||
+          typeof getResponse.data !== "object" ||
+          !("result" in getResponse.data || "error" in getResponse.data)
+        ) {
+          throw new Error("Invalid tRPC response. Check authentication.");
+        }
         if (getResponse.data.error) {
           logger.error(
             `[ERROR] tRPC ${method} GET returned error:`,
@@ -269,8 +277,8 @@ export class TRPCClient {
         return getResponse.data.result as T;
       } catch (getError) {
         if (
-          getError instanceof HttpClientError &&
-          getError.response?.status === 404
+          !(getError instanceof HttpClientError) ||
+          ![400, 405].includes(getError.response?.status ?? 0)
         )
           throw getError;
         logger.debug(`[WARNING] GET approach failed, trying POST approach...`);
@@ -295,7 +303,6 @@ export class TRPCClient {
           url: error.config?.url,
           method: error.config?.method,
           timeout: error.config?.timeout,
-          cookies: error.config?.headers?.Cookie ? "present" : "missing",
         });
 
         // Check for specific error types

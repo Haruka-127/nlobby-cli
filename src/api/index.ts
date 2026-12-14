@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from "node:crypto";
 import { SessionManager } from "../auth/session.js";
-import { lobbyOrigin } from "../auth/cookie-file.js";
+import { lobbyOrigin, parseCookieFile } from "../auth/cookie-file.js";
 import { HttpClient } from "../http-client.js";
 import fsSync from "node:fs";
 import os from "node:os";
@@ -35,30 +35,46 @@ const sessionName =
       createHash("sha256").update(origin).digest("hex").slice(0, 16);
 const SESSION_FILE = path.join(os.homedir(), ".nlobby", sessionName);
 
-function loadSessionFromDisk(): string | null {
+function loadSessionFromDisk(file = SESSION_FILE): string | null {
   try {
-    return fsSync.readFileSync(SESSION_FILE, "utf8");
+    return fsSync.readFileSync(file, "utf8");
   } catch {
     return null;
   }
 }
 
-function saveSessionToDisk(cookies: string): void {
-  fsSync.mkdirSync(path.dirname(SESSION_FILE), {
+function saveSessionToDisk(cookies: string, file = SESSION_FILE): void {
+  fsSync.mkdirSync(path.dirname(file), {
     recursive: true,
     mode: 0o700,
   });
-  const tmp = SESSION_FILE + "." + randomUUID();
+  const tmp = file + "." + randomUUID();
   try {
     fsSync.writeFileSync(tmp, cookies, {
       encoding: "utf8",
       flag: "wx",
       mode: 0o600,
     });
-    fsSync.renameSync(tmp, SESSION_FILE);
+    fsSync.renameSync(tmp, file);
   } finally {
     fsSync.rmSync(tmp, { force: true });
   }
+}
+
+function sessionStorage(cookieFile?: string) {
+  if (!cookieFile)
+    return { read: loadSessionFromDisk, write: saveSessionToDisk };
+  if (origin !== lobbyOrigin)
+    throw new Error("Cookie exports require the official N Lobby origin.");
+  const text = fsSync.readFileSync(cookieFile, "utf8");
+  // Changing the mounted export must never reuse another account's cached login.
+  const cache =
+    SESSION_FILE + "-" + createHash("sha256").update(text).digest("hex");
+  const initial = loadSessionFromDisk(cache) ?? parseCookieFile(text);
+  return {
+    read: () => loadSessionFromDisk(cache) ?? initial,
+    write: (header: string) => saveSessionToDisk(header, cache),
+  };
 }
 
 export class NLobbyApi implements ApiContext {
@@ -70,13 +86,16 @@ export class NLobbyApi implements ApiContext {
 
   constructor() {
     this.nextAuth = new NextAuthHandler();
-    this.trpcClient = new TRPCClient(this.nextAuth, () =>
-      this.sessions.beforeRequest(),
+    this.trpcClient = new TRPCClient(
+      this.nextAuth,
+      () => this.sessions.beforeRequest(),
+      () => this.refreshSession(),
     );
 
     this.httpClient = new HttpClient({
       baseURL: CONFIG.nlobby.baseUrl,
       timeout: 10000,
+      refreshSession: () => this.refreshSession(),
       headers: {
         "Content-Type": "application/json",
         "User-Agent": CONFIG.userAgent,
@@ -84,7 +103,7 @@ export class NLobbyApi implements ApiContext {
     });
 
     this.sessions = new SessionManager(
-      { read: loadSessionFromDisk, write: saveSessionToDisk },
+      sessionStorage(process.env.NLOBBY_COOKIE_FILE),
       (header) => this.setCookiesInternal(header),
     );
     this.setupInterceptors();
@@ -145,6 +164,10 @@ export class NLobbyApi implements ApiContext {
   }
 
   setCookies(cookies: string, persist = false) {
+    if (process.env.NLOBBY_COOKIE_FILE)
+      throw new Error(
+        "Login is configured by NLOBBY_COOKIE_FILE. Replace the file and restart the server to change accounts.",
+      );
     return this.sessions.signIn(cookies, persist);
   }
 

@@ -99,6 +99,8 @@ export const authModule: MCPModule = {
       input: z.object({ persist }),
       errorPrefix: "[ERROR] Interactive login failed",
       run: async (ctx, { persist }) => {
+        if (process.env.NLOBBY_COOKIE_FILE)
+          throw new Error("Login is managed by NLOBBY_COOKIE_FILE.");
         try {
           await ctx.browserAuth.initializeBrowser();
           const extractedCookies = await ctx.browserAuth.interactiveLogin();

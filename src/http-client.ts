@@ -54,6 +54,7 @@ export class HttpClient {
   };
 
   private baseURL: string;
+  private readonly refreshSession?: () => Promise<unknown>;
   private requestInterceptors: RequestInterceptorFn[] = [];
   private responseSuccessInterceptors: ResponseInterceptorSuccessFn[] = [];
   private responseErrorInterceptors: ResponseInterceptorErrorFn[] = [];
@@ -79,11 +80,13 @@ export class HttpClient {
 
   constructor(options: {
     baseURL?: string;
+    refreshSession?: () => Promise<unknown>;
     timeout?: number;
     headers?: Record<string, string>;
     withCredentials?: boolean;
   }) {
     this.baseURL = options.baseURL ?? "";
+    this.refreshSession = options.refreshSession;
     this.defaults = {
       headers: { ...(options.headers ?? {}) },
       timeout: options.timeout ?? 30000,
@@ -123,6 +126,7 @@ export class HttpClient {
       try {
         return JSON.parse(body);
       } catch {
+        if (!response.ok) return body;
         throw new Error("Invalid JSON response from N Lobby.");
       }
     }
@@ -132,7 +136,7 @@ export class HttpClient {
   private extractHeaders(response: Response): Record<string, string> {
     const headers: Record<string, string> = {};
     response.headers.forEach((value, key) => {
-      headers[key] = value;
+      if (key.toLowerCase() !== "set-cookie") headers[key] = value;
     });
     return headers;
   }
@@ -153,6 +157,7 @@ export class HttpClient {
       timeout?: number;
       params?: Record<string, string | undefined>;
     },
+    retried = false,
   ): Promise<HttpResponse<T>> {
     let fullUrl = url.startsWith("http") ? url : `${this.baseURL}${url}`;
     if (config?.params && Object.keys(config.params).length > 0) {
@@ -235,6 +240,16 @@ export class HttpClient {
 
     const responseHeaders = this.extractHeaders(fetchResponse);
 
+    // Retry a safe read once. A mutation must never be replayed automatically.
+    if (
+      fetchResponse.status === 401 &&
+      method === "GET" &&
+      !retried &&
+      this.refreshSession
+    ) {
+      await this.refreshSession();
+      return this.request<T>(method, url, body, config, true);
+    }
     if (!fetchResponse.ok) {
       const err = new HttpClientError(
         `Request failed with status code ${fetchResponse.status}`,

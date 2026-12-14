@@ -165,7 +165,12 @@ export async function downloadNewsAttachment(
     attachment.downloadFileName ||
     attachment.fileName.split("/").pop() ||
     `news-${newsId}-attachment-${attachmentIndex + 1}.pdf`;
-  const outputPath = path.resolve(outputDir, targetName);
+  if (
+    new URL(attachment.href).origin !== new URL(CONFIG.nlobby.baseUrl).origin
+  ) {
+    throw new Error("Attachment URL is outside N Lobby.");
+  }
+  const outputPath = path.resolve(outputDir, path.basename(targetName));
   await fs.mkdir(path.dirname(outputPath), { recursive: true });
 
   const response = await fetch(attachment.href, {

@@ -51,8 +51,46 @@ Create a `.env` file if you need to override defaults (optional):
 ```env
 NLOBBY_BASE_URL=https://nlobby.nnn.ed.jp
 MCP_SERVER_NAME=nlobby-cli
-MCP_SERVER_VERSION=1.0.0
+MCP_SERVER_VERSION=1.6.0
 ```
+
+---
+
+## HTTP server with Docker Compose
+
+Use a single N Lobby account per server. Each client with the HTTP bearer token can access the same school data and invoke tools that make changes. Keep this service private.
+
+1. Put your own [Netscape-format cookie export](https://curl.se/docs/http-cookies.html#cookie-file-format) outside the repository. The file must be readable by the container user (UID 1000). Keep access restricted.
+2. Copy `.env.example` to `.env`. Set `NLOBBY_COOKIE_FILE` to the host path and `NLOBBY_MCP_TOKEN` to a separate random value generated with `openssl rand -hex 32`. Keep both files private.
+3. Run the following commands from the repository.
+
+```bash
+docker compose up -d --build
+docker compose exec nlobby node /app/dist/index.js health --json
+```
+
+Connect your MCP client using [Streamable HTTP](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) and configure the following values in its connection settings.
+
+| Setting     | Value                                               |
+| ----------- | --------------------------------------------------- |
+| URL         | `http://127.0.0.1:3000/mcp`                         |
+| HTTP header | `Authorization: Bearer <value of NLOBBY_MCP_TOKEN>` |
+
+### Compose settings in .env
+
+| Variable                | Default         | Purpose                                                                                        |
+| ----------------------- | --------------- | ---------------------------------------------------------------------------------------------- |
+| `NLOBBY_BIND`           | `127.0.0.1`     | Host address published by Docker                                                               |
+| `NLOBBY_PORT`           | `3000`          | Published host port. The container listens on port 3000.                                       |
+| `NLOBBY_COOKIE_FILE`    | `./cookies.txt` | Read-only input file on the Docker host                                                        |
+| `NLOBBY_MCP_TOKEN`      | Required        | Private HTTP client bearer token                                                               |
+| `NLOBBY_ALLOWED_ORIGIN` | Empty           | Exact browser origin including scheme and optional port. By default, clients must omit Origin. |
+
+For example, set `NLOBBY_PORT=8080` for `http://127.0.0.1:8080/mcp`. Keep loopback binding when using a local HTTPS reverse proxy. If you publish to another interface, restrict network access and use TLS before sending the bearer token. Apply changes with `docker compose up -d --force-recreate`.
+
+Compose mounts the export as a read-only secret. The app reads it on startup and verifies it on first use. Session updates go to the `sessions` volume, keyed by the file contents. Restarting the container with the same export reuses the renewed session. After the server revokes or expires a session, replace the export and recreate the container. A different export uses a separate cache. `docker compose down` preserves this volume.
+
+Outside Docker, `nlobby serve --http` uses the same environment variables. Without `NLOBBY_COOKIE_FILE` it uses the CLI login. `nlobby serve` and `nlobby mcp` still use stdio.
 
 ---
 
@@ -67,8 +105,12 @@ nlobby login
 # Set cookies manually
 nlobby cookies set "__Secure-next-auth.session-token=ey...;"
 
-# Check current authentication status
+# Import and verify your own N Lobby cookie export once
+nlobby cookies import /path/to/cookies.txt
+
+# Inspect local state, then ask the server to renew the current session
 nlobby cookies check
+nlobby cookies refresh
 ```
 
 ### News
@@ -86,15 +128,18 @@ nlobby news show 980
 # Download the first attachment to /tmp
 nlobby news download 980 --index 1 --output-dir /tmp
 
-# Mark as read
+# List unread articles and fill missing article bodies for one page
+nlobby news unread-info --page 1 --limit 10 --include-body --json
+
+# Mark as read and verify the article in the list
 nlobby news read 980
 ```
 
 ### Schedule & Calendar
 
 ```bash
-# Today's schedule
-nlobby schedule
+# Today's calendar
+nlobby calendar --period today
 
 # Specific date
 nlobby schedule 2026-04-01
@@ -203,23 +248,28 @@ For any MCP-compatible client, use:
 
 #### Authentication
 
-| Tool                    | Description                                     |
-| ----------------------- | ----------------------------------------------- |
-| `interactive_login`     | Open browser for manual login (recommended)     |
-| `login_help`            | Personalized login help and troubleshooting     |
-| `set_cookies`           | Manually set authentication cookies             |
-| `check_cookies`         | Check authentication cookie status              |
-| `verify_authentication` | Verify authentication status across all clients |
+| Tool                    | Description                                                 |
+| ----------------------- | ----------------------------------------------------------- |
+| `interactive_login`     | Open browser for manual login (recommended)                 |
+| `login_help`            | Personalized login help and troubleshooting                 |
+| `set_cookies`           | Manually set authentication cookies                         |
+| `check_cookies`         | Check authentication cookie status                          |
+| `refresh_session`       | Verify the current session and apply server-issued renewals |
+| `verify_authentication` | Verify authentication status across all clients             |
 
 #### News
 
-| Tool                       | Key Parameters                      | Description                               |
-| -------------------------- | ----------------------------------- | ----------------------------------------- |
-| `get_news`                 | `category?` `limit?` `sort?` `tab?` | Retrieve school news with filtering       |
-| `get_news_detail`          | `newsId` `markAsRead?`              | Full detail for a specific article        |
-| `mark_news_as_read`        | `ids` (array)                       | Mark articles as read                     |
-| `get_unread_news_info`     |                                     | Unread count and important-news flags     |
-| `download_news_attachment` | `newsId` `index?` `outputDir?`      | Download an attachment (zero-based index) |
+| Tool                       | Key Parameters                                        | Description                               |
+| -------------------------- | ----------------------------------------------------- | ----------------------------------------- |
+| `get_news`                 | `category?` `limit?` `sort?` `tab?` `page?` `unread?` | Retrieve school news with filtering       |
+| `get_news_detail`          | `newsId` `markAsRead?`                                | Full detail for a specific article        |
+| `mark_news_as_read`        | `ids` (array)                                         | Mark articles as read                     |
+| `get_unread_news_info`     | `page?` `limit?` `include_body?`                      | Page through unread articles              |
+| `download_news_attachment` | `newsId` `index?` `outputDir?`                        | Download an attachment (zero-based index) |
+
+Unread pages start at 1. The limit defaults to 10 and is capped at 100. Compare `totalCount` (reported) with `availableCount` (identified), and follow `nextPage` until it is null. Inspect `partial`, `warnings`, and `bodyErrors` before treating a page as complete. With `include_body: true`, only missing bodies on the selected page are fetched. Timeouts are retried once. Fetching bodies does not request read updates.
+
+An explicit read update is successful only when the article's read flag is verified. If the old write endpoint returns HTTP 404, the server tries opening that article in the official web view and rechecks the list. A failed update returns `isError: true`. With `get_news_detail(markAsRead: true)`, the response retains the article and includes `markAsRead.verified`.
 
 #### Schedule & Calendar
 
@@ -232,13 +282,15 @@ For any MCP-compatible client, use:
 
 #### Courses & Exams
 
-| Tool                     | Key Parameters                   | Description                               |
-| ------------------------ | -------------------------------- | ----------------------------------------- |
-| `get_required_courses`   | `grade?` `semester?` `category?` | Required courses with progress tracking   |
-| `get_learning_resources` | `subject?`                       | Learning materials and unfinished reports |
-| `check_exam_day`         | `date?`                          | Check if a date is an exam day            |
-| `finish_exam_day_mode`   |                                  | End exam day mode                         |
-| `get_exam_otp`           |                                  | Get one-time password for exam            |
+| Tool                     | Key Parameters                   | Description                                              |
+| ------------------------ | -------------------------------- | -------------------------------------------------------- |
+| `get_required_courses`   | `grade?` `semester?` `category?` | Required courses with progress tracking                  |
+| `get_learning_resources` | `subject?`                       | Learning materials and unfinished reports                |
+| `check_exam_day`         | `date?`                          | Exam mode and personal calendar signals for a Japan date |
+| `finish_exam_day_mode`   |                                  | End exam day mode                                        |
+| `get_exam_otp`           |                                  | Get one-time password for exam                           |
+
+A negative exam mode or an empty personal calendar leaves `isExamDay` null and `assessment` set to `unknown`. School-wide events are excluded. Check your personal exam notice or admission ticket for a venue assignment.
 
 #### Student portal
 
@@ -271,33 +323,13 @@ For any MCP-compatible client, use:
 
 ---
 
-## Authentication Flow
+## Authentication and availability
 
-### Method 1: Interactive Browser Login (Recommended)
+`nlobby login` and `nlobby cookies import <file>` verify the login before saving it. With no configured export, `interactive_login` and `set_cookies` in MCP retain the login in memory by default. Pass `persist: true` to reuse it after restart. A configured cookie file takes precedence over local login commands.
 
-**CLI:**
+The application checks the [NextAuth session](https://next-auth.js.org/getting-started/client) before protected requests, sharing concurrent checks and caching successful verification for up to five minutes or until one minute before expiry. It applies the server's renewed cookies. A 401 on a GET triggers one refresh and retry. Writes are never retried on a 401. `refresh_session` and `nlobby cookies refresh` force a check. Expired or revoked logins require a fresh sign-in.
 
-```bash
-nlobby login
-```
-
-**MCP tool:** `interactive_login`
-
-A browser window opens automatically. Complete the N Lobby login, and cookies are extracted and saved.
-
-### Method 2: Manual Cookie Setup
-
-1. Log in to N Lobby in your web browser
-2. Open DevTools → Application / Storage → Cookies
-3. Copy all cookies as a string
-
-**CLI:**
-
-```bash
-nlobby cookies set "__Secure-next-auth.session-token=ey...;"
-```
-
-**MCP tool:** `set_cookies cookies="__Secure-next-auth.session-token=ey...;"`
+`health_check` reports `reachable` and `authenticated` separately. A successful session check does not establish access to individual features. Check schooling and designated schools with their own tools. An unexpected redirect or unrecognized page is an error. A confirmed empty result returns an empty list.
 
 ---
 
@@ -335,7 +367,7 @@ src/
     ├── server.ts         # MCP protocol handlers
     ├── registry.ts       # Tool and resource registration
     ├── tool.ts           # Schema generation, argument validation and errors
-    ├── tools/            # 33 tools in 10 feature modules
+    ├── tools/            # 34 tools in 10 feature modules
     └── resources/        # 5 JSON resources
 ```
 
@@ -361,7 +393,7 @@ Use `defineTool` in the matching feature module under `src/mcp/tools/`. Its Zod 
 ### Security Notes
 
 - CLI cookies are stored in `~/.nlobby/session` (plain text — protect accordingly)
-- MCP loads the CLI session on startup. Credentials supplied through MCP are kept in memory.
+- Treat the session volume, exported cookies, HTTP token and local session files as private.
 - Login, schooling, designated school search and student card capture use Puppeteer.
 - Debug output can include personal data. Keep it private.
 

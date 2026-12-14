@@ -26,13 +26,20 @@ export function defineTool<Input extends z.ZodObject>({
     io: "input",
   });
 
+  const fields: Record<string, object> = {};
+  for (const [key, value] of Object.entries(properties ?? {})) {
+    if (typeof value !== "object")
+      throw new Error(`Unsupported input schema for ${name}.${key}`);
+    fields[key] = value;
+  }
+
   return {
     definition: {
       name,
       description,
       inputSchema: {
         type: "object",
-        properties: properties ?? {},
+        properties: fields,
         ...(required && { required }),
       },
     },

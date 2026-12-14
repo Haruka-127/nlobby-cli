@@ -130,3 +130,58 @@ test("mutation sends one JSON string, not a bare numeric ID", async () => {
     body: JSON.stringify("123"),
   });
 });
+
+test("a stale GET can refresh once while POST is never replayed", async () => {
+  const refresh = jest.fn(async () => {});
+  const client = new TRPCClient(new NextAuthHandler(), undefined, refresh);
+  client.setAllCookies(original);
+  const denied = { ...response({}), ok: false, status: 401 };
+  fetch
+    .mockResolvedValueOnce(denied)
+    .mockResolvedValueOnce(response({ result: { data: 5 } }))
+    .mockResolvedValueOnce(denied);
+  expect(await client.call("news.getUnreadNewsCount")).toEqual({ data: 5 });
+  await expect(
+    client.call("news.upsertBrowsingHistory", "2", { postOnly: true }),
+  ).rejects.toThrow("expired");
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(fetch.mock.calls.map(([, opts]) => opts.method)).toEqual([
+    "GET",
+    "GET",
+    "POST",
+  ]);
+});
+
+test("mounted export stays read-only and renewed credentials survive restarts without crossing files", async () => {
+  const { default: os } = await import("node:os");
+  const { mkdtempSync, writeFileSync, readFileSync, rmSync } = await import(
+    "node:fs"
+  );
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(os.tmpdir(), "nlobby-file-test-"));
+  const file = join(dir, "export.txt");
+  const fixture = (value) =>
+    "nlobby.nnn.ed.jp\tFALSE\t/\tTRUE\t0\t" + key + "\t" + value + "\n";
+  const home = jest.spyOn(os, "homedir").mockReturnValue(dir);
+  const old = process.env.NLOBBY_COOKIE_FILE;
+  try {
+    process.env.NLOBBY_COOKIE_FILE = file;
+    writeFileSync(file, fixture("demo"));
+    const { NLobbyApi } = await import("../src/api/index.js");
+    fetch.mockResolvedValueOnce(response(valid, [rotated]));
+    const app = new NLobbyApi();
+    expect(app.httpClient.defaults.headers.Cookie).toBe(original);
+    await app.refreshSession();
+    expect(readFileSync(file, "utf8")).toBe(fixture("demo"));
+    expect(new NLobbyApi().httpClient.defaults.headers.Cookie).toBe(rotated);
+    writeFileSync(file, fixture("other"));
+    expect(new NLobbyApi().httpClient.defaults.headers.Cookie).toBe(
+      key + "=other",
+    );
+  } finally {
+    home.mockRestore();
+    if (old === undefined) delete process.env.NLOBBY_COOKIE_FILE;
+    else process.env.NLOBBY_COOKIE_FILE = old;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

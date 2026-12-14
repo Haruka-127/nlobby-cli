@@ -1,0 +1,23 @@
+services:
+  nlobby:
+    build: .
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${NLOBBY_BIND:-127.0.0.1}:${NLOBBY_PORT:-3000}:3000"
+    environment:
+      NLOBBY_BIND: 0.0.0.0
+      NLOBBY_MCP_TOKEN: ${NLOBBY_MCP_TOKEN:?Set NLOBBY_MCP_TOKEN in .env}
+      NLOBBY_ALLOWED_ORIGIN: ${NLOBBY_ALLOWED_ORIGIN:-}
+      NLOBBY_COOKIE_FILE: /run/secrets/nlobby
+    secrets:
+      - nlobby
+    volumes:
+      - sessions:/home/node/.nlobby
+
+secrets:
+  nlobby:
+    file: ${NLOBBY_COOKIE_FILE:-./cookies.txt}
+
+volumes:
+  sessions:

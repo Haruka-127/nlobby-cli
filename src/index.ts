@@ -5,9 +5,12 @@ const explicitServe = args[0] === "serve" || args[0] === "mcp";
 const legacyMcpMode = args.length === 0 && !process.stdin.isTTY;
 
 async function main() {
-  if (explicitServe || legacyMcpMode) {
+  if (
+    (explicitServe && !args.includes("--help") && !args.includes("-h")) ||
+    legacyMcpMode
+  ) {
     const { startMcpServer } = await import("./mcp/index.js");
-    await startMcpServer();
+    await startMcpServer(args.includes("--http"));
   } else {
     const { runCli } = await import("./cli/index.js");
     await runCli();

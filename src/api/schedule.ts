@@ -1,3 +1,4 @@
+import { readList } from "./list.js";
 import { CalendarType } from "../types.js";
 import { createSingleDayRange } from "../domain/calendar.js";
 export {
@@ -287,20 +288,9 @@ export async function testCalendarEndpoints(
 export async function getLobbyCalendarFilters(
   ctx: ApiContext,
 ): Promise<LobbyCalendarFilter[]> {
-  logger.info("[INFO] Fetching lobby calendar filters...");
-  try {
-    const result = await ctx.trpcClient.call<{
-      result?: { label?: string; filter?: LobbyCalendarFilter[] };
-    }>("calendar.getLobbyCalendarFilters", {});
-    logger.info("[SUCCESS] getLobbyCalendarFilters succeeded");
-    if (result && typeof result === "object" && "result" in result) {
-      const inner = (result as { result?: { filter?: LobbyCalendarFilter[] } })
-        .result;
-      return inner?.filter || [];
-    }
-    return Array.isArray(result) ? (result as LobbyCalendarFilter[]) : [];
-  } catch (error) {
-    logger.error("[ERROR] getLobbyCalendarFilters failed:", error);
-    throw error;
-  }
+  const result = await ctx.trpcClient.call(
+    "calendar.getLobbyCalendarFilters",
+    {},
+  );
+  return readList<LobbyCalendarFilter>(result, "filter");
 }

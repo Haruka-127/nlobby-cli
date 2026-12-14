@@ -178,3 +178,19 @@ test("portal redirects and HTTP errors cannot masquerade as an empty page", () =
     assertPortalPage(expected, expected.href + "?page=2", 200),
   ).not.toThrow();
 });
+
+test("unrecognized tRPC results fail separately from valid empty arrays", async () => {
+  const { getNotificationMessages } = await import("../src/api/navigation.js");
+  const ctx = {
+    trpcClient: {
+      call: jest
+        .fn()
+        .mockResolvedValueOnce({ data: { messages: [] } })
+        .mockResolvedValueOnce({ data: { error: "unavailable" } }),
+    },
+  };
+  expect(await getNotificationMessages(ctx)).toEqual([]);
+  await expect(getNotificationMessages(ctx)).rejects.toThrow(
+    "Unexpected list response",
+  );
+});
