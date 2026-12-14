@@ -29,6 +29,7 @@ exports[`tool and resource identifiers are unique and stable 1`] = `
   "set_cookies",
   "check_cookies",
   "verify_authentication",
+  "refresh_session",
   "interactive_login",
   "login_help",
   "health_check",

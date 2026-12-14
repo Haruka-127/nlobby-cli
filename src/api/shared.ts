@@ -46,15 +46,14 @@ export async function fetchRenderedHtml(
       const html = response.data;
 
       const lowerContent = html.toLowerCase();
-      if (lowerContent.includes("ログイン") || lowerContent.includes("login")) {
-        logger.warn(
-          "[WARNING] WARNING: Page contains login keywords - authentication may have failed",
-        );
-      } else if (
-        lowerContent.includes("news") ||
-        lowerContent.includes("お知らせ")
+      if (
+        /<input[^>]+type=["']password|<form[^>]+action=["'][^"']*(?:login|signin)|ログインしてください|セッションが切れ/i.test(
+          html,
+        )
       ) {
-        logger.info("[SUCCESS] Page appears to contain news content");
+        throw new Error(
+          "Sign-in required. The requested page was not returned.",
+        );
       }
 
       if (

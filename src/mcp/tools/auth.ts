@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 import { defineTool } from "../tool.js";
-import { textResult } from "../helpers.js";
+import { jsonResult, textResult } from "../helpers.js";
 import { formatAuthStatus, type AuthStatus } from "../../auth/status.js";
 import type { MCPModule } from "../types.js";
 
@@ -38,18 +38,26 @@ function getAuthenticationRecommendations(status: AuthStatus): string {
   return recommendations.join("\n");
 }
 
+const persist = z
+  .boolean()
+  .default(false)
+  .describe(
+    "Save the verified login for future CLI and MCP sessions on this computer.",
+  );
+
 export const authModule: MCPModule = {
   tools: [
     defineTool({
       name: "set_cookies",
       description: "Set authentication cookies for N Lobby access",
       input: z.object({
+        persist,
         cookies: z
           .string()
           .describe("Cookie string from authenticated N Lobby session"),
       }),
-      run: (ctx, { cookies }) => {
-        ctx.api.setCookies(cookies);
+      run: async (ctx, { cookies, persist }) => {
+        await ctx.api.setCookies(cookies, persist);
         return textResult(
           "Authentication cookies have been set. You can now access real N Lobby data.",
         );
@@ -57,7 +65,8 @@ export const authModule: MCPModule = {
     }),
     defineTool({
       name: "check_cookies",
-      description: "Check if authentication cookies are set",
+      description:
+        "Inspect local cookie presence only. Use verify_authentication for server status.",
       input: z.object({}),
       run: (ctx) => {
         return textResult(`Cookie status: ${ctx.api.getCookieStatus()}`);
@@ -68,7 +77,8 @@ export const authModule: MCPModule = {
       description:
         "Verify authentication status and cookie synchronization across all clients",
       input: z.object({}),
-      run: (ctx) => {
+      run: async (ctx) => {
+        await ctx.api.refreshSession();
         const status = ctx.api.getAuthStatus();
         return textResult(
           `[INFO] Authentication Verification Report\n\n${formatAuthStatus(status)}\n\n[LOG] Recommendations:\n${getAuthenticationRecommendations(status)}`,
@@ -76,19 +86,27 @@ export const authModule: MCPModule = {
       },
     }),
     defineTool({
+      name: "refresh_session",
+      description:
+        "Verify the current N Lobby session and apply any renewal issued by the server.",
+      input: z.object({}),
+      run: async (ctx) => jsonResult(await ctx.api.refreshSession()),
+    }),
+    defineTool({
       name: "interactive_login",
       description:
         "Open browser for manual login to N Lobby (no credentials required)",
-      input: z.object({}),
+      input: z.object({ persist }),
       errorPrefix: "[ERROR] Interactive login failed",
-      run: async (ctx) => {
+      run: async (ctx, { persist }) => {
         try {
           await ctx.browserAuth.initializeBrowser();
           const extractedCookies = await ctx.browserAuth.interactiveLogin();
-          ctx.api.setCookies(extractedCookies.allCookies);
-
+          await ctx.api.setCookies(extractedCookies.allCookies, persist);
           return textResult(
-            `[SUCCESS] Successfully logged in to N Lobby!\n\nExtracted cookies:\n- Session Token: ${extractedCookies.sessionToken ? "present" : "missing"}\n- CSRF Token: ${extractedCookies.csrfToken ? "present" : "missing"}\n- Callback URL: ${extractedCookies.callbackUrl || "not set"}\n\nYou can now access real N Lobby data using other tools.`,
+            persist
+              ? "Login verified and saved."
+              : "Login verified for this MCP session.",
           );
         } finally {
           await ctx.browserAuth.close();

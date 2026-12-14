@@ -228,7 +228,9 @@ function parsePagination($: cheerio.CheerioAPI): {
   totalPages?: number;
 } {
   const totalCountText = $(".count-number").first().text().trim();
-  const totalCount = totalCountText ? Number(totalCountText) : undefined;
+  const totalCount = totalCountText
+    ? Number(totalCountText.replaceAll(",", ""))
+    : undefined;
 
   const pageNumbers: number[] = [];
   $("#pagerHeader .page-link, #pagerFooter .page-link").each((_, link) => {
@@ -272,7 +274,6 @@ export function parseDesignatedSchoolHtml(
   totalCount?: number;
   currentPage?: number;
   totalPages?: number;
-  searchFormToken?: string;
 } {
   const $ = cheerio.load(html);
   const intro = parseIntro($);
@@ -286,12 +287,21 @@ export function parseDesignatedSchoolHtml(
   });
 
   const pagination = parsePagination($);
-  const searchFormToken = extractSearchFormToken($);
+  if (
+    !entries.length &&
+    pagination.totalCount !== 0 &&
+    !/該当.{0,24}(?:ありません|見つかりません)|検索結果.{0,12}0件|該当なし/.test(
+      $.text(),
+    )
+  ) {
+    throw new Error(
+      "Designated school results unavailable. The page did not confirm an empty result.",
+    );
+  }
 
   return {
     intro,
     entries,
-    searchFormToken,
     ...pagination,
   };
 }

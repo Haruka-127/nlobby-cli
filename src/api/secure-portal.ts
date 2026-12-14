@@ -1,7 +1,7 @@
 import type { Browser, CookieParam } from "puppeteer";
 import { launchPuppeteerBrowser } from "../auth/puppeteer-launch.js";
 import { CONFIG } from "../config.js";
-import { logger } from "../logger.js";
+import { lobbyOrigin } from "../auth/cookie-file.js";
 import type { ApiContext } from "./context.js";
 import { getAccountInfoFromScript } from "./account.js";
 
@@ -84,7 +84,9 @@ export async function resolveSecurePortalContext(
   targetUrl: string;
   cookies: CookieParam[];
 }> {
-  const accountInfo = await getAccountInfoFromScript(ctx, "/");
+  if (new URL(CONFIG.nlobby.baseUrl).origin !== lobbyOrigin)
+    throw new Error("Student portal requires the official N Lobby origin.");
+  const accountInfo = await getAccountInfoFromScript(ctx, "/", true);
   const studentNo = accountInfo.studentNo;
 
   if (!studentNo || studentNo.length < 3) {
@@ -116,62 +118,73 @@ export async function resolveSecurePortalContext(
   return { studentNo, secureHost, callbackUrl, targetUrl, cookies };
 }
 
-export async function loadPortalPage(ctx: ApiContext, portalPath: string) {
+export function assertPortalPage(
+  expected: URL,
+  actual: string,
+  status?: number,
+) {
+  const url = new URL(actual);
+  if (!status || status >= 400)
+    throw new Error(
+      `Student portal unavailable (HTTP ${status ?? "unknown"}).`,
+    );
+  if (
+    url.origin !== expected.origin ||
+    url.pathname.replace(/\/$/, "") !== expected.pathname.replace(/\/$/, "")
+  ) {
+    throw new Error(
+      "Student portal did not open the requested page. Check sign-in and access permissions.",
+    );
+  }
+}
+
+export async function loadPortalPage(
+  ctx: ApiContext,
+  portalPath: string,
+  searchPath?: (html: string) => string,
+) {
   const { cookies, ...portal } = await resolveSecurePortalContext(
     ctx,
     portalPath,
   );
-  const page = await fetchSecurePortalPage({
-    startUrl: portal.callbackUrl,
-    cookies,
-    waitForSelector: "#main",
-  });
-
-  return {
-    html: page.mainHtml || page.html,
-    finalUrl: page.finalUrl,
-    portal,
-  };
-}
-
-async function fetchSecurePortalPage(options: {
-  startUrl: string;
-  cookies: CookieParam[];
-  waitForSelector?: string;
-}): Promise<{ html: string; mainHtml: string; finalUrl: string }> {
-  const waitForSelector = options.waitForSelector ?? "#main";
-
-  logger.info("[SECURE_PORTAL] Launching headless browser for page fetch");
-
+  const target = new URL(portal.targetUrl);
   const browser = await launchHeadlessBrowser();
-
   try {
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 720 });
     await page.setUserAgent(CONFIG.userAgent);
-
-    if (options.cookies.length > 0) {
-      await page.setCookie(...options.cookies);
+    await page.setCookie(...cookies);
+    async function read(url: string) {
+      const response = await page.goto(url, {
+        waitUntil: "networkidle2",
+        timeout: 20000,
+      });
+      assertPortalPage(target, page.url(), response?.status());
+      await page.waitForSelector("#main", { timeout: 5000 });
+      const html = await page.$eval("#main", (element) => element.innerHTML);
+      if (
+        !html.trim() ||
+        /<input[^>]+type=["']password|ログインしてください|アクセス権限がありません|セッションが切れ/i.test(
+          html,
+        )
+      ) {
+        throw new Error(
+          "Student portal returned a sign-in, access error or blank page.",
+        );
+      }
+      return html;
     }
-
-    await page.goto(options.startUrl, {
-      waitUntil: "networkidle2",
-      timeout: 60000,
-    });
-
-    await page.waitForSelector(waitForSelector, { timeout: 60000 });
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-
-    const html = await page.content();
-    const mainHtml = await page.$eval(waitForSelector, (element) => {
-      return element.innerHTML;
-    });
-
-    return {
-      html,
-      mainHtml,
-      finalUrl: page.url(),
-    };
+    let html = await read(portal.callbackUrl);
+    if (searchPath) {
+      // Keep the search form and its submission in one browser context.
+      const query = new URL(searchPath(html), target);
+      if (query.origin !== target.origin || query.pathname !== target.pathname)
+        throw new Error("Unexpected portal search path.");
+      html = await read(query.href);
+    }
+    const finalUrl = new URL(page.url());
+    finalUrl.searchParams.delete("_");
+    return { html, finalUrl: finalUrl.href, portal };
   } finally {
     await browser.close();
   }

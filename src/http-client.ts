@@ -118,14 +118,15 @@ export class HttpClient {
 
   private async parseBody(response: Response): Promise<unknown> {
     const contentType = response.headers.get("content-type") ?? "";
+    const body = await response.text();
     if (contentType.includes("application/json")) {
       try {
-        return await response.json();
+        return JSON.parse(body);
       } catch {
-        return await response.text();
+        throw new Error("Invalid JSON response from N Lobby.");
       }
     }
-    return await response.text();
+    return body;
   }
 
   private extractHeaders(response: Response): Record<string, string> {
@@ -190,6 +191,7 @@ export class HttpClient {
     const timer = setTimeout(() => controller.abort(), reqConfig.timeout);
 
     let fetchResponse: Response;
+    let data: unknown;
     try {
       const init: RequestInit = {
         method: reqConfig.method,
@@ -202,6 +204,7 @@ export class HttpClient {
       }
 
       fetchResponse = await fetch(reqConfig.url, init);
+      data = await this.parseBody(fetchResponse);
       clearTimeout(timer);
     } catch (error) {
       clearTimeout(timer);
@@ -212,12 +215,11 @@ export class HttpClient {
       networkErr.config = {
         url: reqConfig.url,
         method: reqConfig.method,
-        headers: reqConfig.headers,
         timeout: reqConfig.timeout,
       };
 
       if (error instanceof Error) {
-        if (error.name === "AbortError") {
+        if (error.name === "AbortError" || controller.signal.aborted) {
           networkErr.code = "ETIMEDOUT";
           networkErr.message = `timeout of ${reqConfig.timeout}ms exceeded`;
         } else if (error.message.includes("ECONNREFUSED")) {
@@ -231,7 +233,6 @@ export class HttpClient {
       throw networkErr;
     }
 
-    const data = await this.parseBody(fetchResponse);
     const responseHeaders = this.extractHeaders(fetchResponse);
 
     if (!fetchResponse.ok) {
@@ -247,7 +248,6 @@ export class HttpClient {
       err.config = {
         url: reqConfig.url,
         method: reqConfig.method,
-        headers: reqConfig.headers,
         timeout: reqConfig.timeout,
       };
 

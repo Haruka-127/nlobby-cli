@@ -31,7 +31,10 @@ export class TRPCClient {
   private requestId: number = 1;
   private allCookies: string = "";
 
-  constructor(nextAuth: NextAuthHandler) {
+  constructor(
+    nextAuth: NextAuthHandler,
+    private readonly beforeRequest?: () => Promise<void>,
+  ) {
     this.nextAuth = nextAuth;
     this.httpClient = new HttpClient({
       baseURL: `${CONFIG.nlobby.baseUrl}/api/trpc`,
@@ -77,7 +80,8 @@ export class TRPCClient {
   }
 
   private setupInterceptors(): void {
-    this.httpClient.interceptors.request.use((config) => {
+    this.httpClient.interceptors.request.use(async (config) => {
+      await this.beforeRequest?.();
       // Priority: Use all cookies if available, otherwise fall back to NextAuth cookies
       let cookieHeader: string | undefined;
 
@@ -287,8 +291,7 @@ export class TRPCClient {
         logger.error(`[DEBUG] tRPC ${method} fetch error details:`, {
           status: error.response?.status,
           statusText: error.response?.statusText,
-          headers: error.response?.headers,
-          data: error.response?.data,
+
           url: error.config?.url,
           method: error.config?.method,
           timeout: error.config?.timeout,
@@ -382,35 +385,5 @@ export class TRPCClient {
       from,
       to,
     });
-  }
-
-  // Health check method
-  async healthCheck(): Promise<boolean> {
-    logger.info("Running tRPC health check...");
-
-    // Try multiple endpoints to verify connection
-    const healthCheckMethods = [
-      { name: "updateLastAccess", method: () => this.updateLastAccess() },
-      { name: "getUnreadNewsCount", method: () => this.getUnreadNewsCount() },
-      { name: "findMainNavigations", method: () => this.findMainNavigations() },
-    ];
-
-    for (const { name, method } of healthCheckMethods) {
-      try {
-        logger.debug(`Trying tRPC method: ${name}`);
-        await method();
-        logger.info(`[SUCCESS] tRPC health check passed with method: ${name}`);
-        return true;
-      } catch (error) {
-        logger.debug(
-          `[ERROR] tRPC method ${name} failed:`,
-          error instanceof Error ? error.message : "Unknown error",
-        );
-        continue;
-      }
-    }
-
-    logger.error("[ERROR] All tRPC health check methods failed");
-    return false;
   }
 }

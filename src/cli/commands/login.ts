@@ -1,5 +1,6 @@
 import { Command } from "commander";
-import { NLobbyApi, saveSessionToDisk } from "../../api/index.js";
+import { readCookieFile } from "../../auth/cookie-file.js";
+import { NLobbyApi } from "../../api/index.js";
 import { BrowserAuth } from "../../auth/browser.js";
 import { CredentialManager } from "../../auth/credentials.js";
 
@@ -8,21 +9,14 @@ export function buildLoginCommand(api: NLobbyApi): Command {
     .description("Authenticate with N Lobby via browser")
     .action(async () => {
       console.log("Opening browser for N Lobby authentication...");
+      const browserAuth = new BrowserAuth();
       try {
-        const browserAuth = new BrowserAuth();
         await browserAuth.initializeBrowser();
         const result = await browserAuth.interactiveLogin();
-        if (result && result.allCookies) {
-          api.setCookies(result.allCookies);
-          saveSessionToDisk(result.allCookies);
-          console.log("[OK] Login successful. Session saved.");
-        } else {
-          console.error("[FAIL] Login failed or was cancelled.");
-          process.exit(1);
-        }
-      } catch (err) {
-        console.error("[FAIL]", err instanceof Error ? err.message : err);
-        process.exit(1);
+        await api.setCookies(result.allCookies, true);
+        console.log("[OK] Login verified and saved.");
+      } finally {
+        await browserAuth.close();
       }
     });
 
@@ -68,10 +62,30 @@ export function buildCookiesCommand(api: NLobbyApi): Command {
   cookies
     .command("set <cookies>")
     .description("Set cookies manually")
-    .action((cookiesStr: string) => {
-      api.setCookies(cookiesStr);
-      saveSessionToDisk(cookiesStr);
+    .action(async (cookiesStr: string) => {
+      await api.setCookies(cookiesStr, true);
       console.log("[OK] Cookies saved.");
+    });
+
+  cookies
+    .command("import <file>")
+    .description(
+      "Verify and save your N Lobby session from a Netscape cookie file",
+    )
+    .action(async (file: string) => {
+      await api.setCookies(await readCookieFile(file), true);
+      console.log("[OK] N Lobby session verified and saved.");
+    });
+
+  cookies
+    .command("refresh")
+    .description("Verify your session and save any renewal issued by N Lobby")
+    .action(async () => {
+      const result = await api.refreshSession();
+      console.log(
+        "[OK] Session verified.",
+        result.expires ? "Expires " + result.expires : "",
+      );
     });
 
   cookies

@@ -168,7 +168,9 @@ function buildAccountInfoFromSession(
     studentNo:
       typeof kmsContent.studentNo === "string"
         ? kmsContent.studentNo
-        : undefined,
+        : typeof user.studentNo === "string"
+          ? user.studentNo
+          : undefined,
     schoolCorporationType:
       typeof kmsContent.schoolCorporationType === "number"
         ? kmsContent.schoolCorporationType
@@ -191,7 +193,6 @@ function buildAccountInfoFromSession(
     studentOrganizations: Array.isArray(kmsContent.studentOrganizations)
       ? (kmsContent.studentOrganizations as unknown[])
       : undefined,
-    rawSession: sessionData,
   };
 }
 
@@ -219,9 +220,7 @@ async function getAccountInfoFromNextAuthSession(
 ): Promise<NLobbyAccountInfo | null> {
   try {
     logger.info("[INFO] Trying /api/auth/session for account info...");
-    const response =
-      await ctx.httpClient.get<UnknownObject>("/api/auth/session");
-    const data = response.data;
+    const data = await ctx.sessions.profile();
     if (!data || typeof data !== "object") return null;
 
     const session = findSessionInData(data, new WeakSet<object>());
@@ -253,12 +252,14 @@ async function getAccountInfoFromNextAuthSession(
 export async function getAccountInfoFromScript(
   ctx: ApiContext,
   endpoint: string = "/",
+  requireStudentNo = false,
 ): Promise<NLobbyAccountInfo> {
   logger.info("[INFO] Extracting account information...");
 
   // Primary: standard NextAuth session endpoint (reliable, no HTML parsing)
   const fromSession = await getAccountInfoFromNextAuthSession(ctx);
-  if (fromSession) return fromSession;
+  if (fromSession && (!requireStudentNo || fromSession.studentNo))
+    return fromSession;
 
   // Fallback: scrape Next.js flight scripts from the page
   logger.info(

@@ -14,6 +14,7 @@ export class NextAuthHandler {
   parseCookies(cookieString: string): NextAuthCookies {
     const cookies: NextAuthCookies = {};
     const cookiePairs = cookieString.split(";");
+    const parts = new Map<number, string>();
 
     for (const pair of cookiePairs) {
       const trimmed = pair.trim();
@@ -28,6 +29,8 @@ export class NextAuthHandler {
 
       if (name === "__Secure-next-auth.session-token") {
         cookies.sessionToken = decodeURIComponent(value);
+      } else if (/^__Secure-next-auth\.session-token\.\d+$/.test(name)) {
+        parts.set(Number(name.split(".").at(-1)), value);
       } else if (name === "__Host-next-auth.csrf-token") {
         cookies.csrfToken = decodeURIComponent(value);
       } else if (name === "__Secure-next-auth.callback-url") {
@@ -35,6 +38,13 @@ export class NextAuthHandler {
       }
     }
 
+    if (!cookies.sessionToken && parts.size) {
+      const sequence = Array.from({ length: parts.size }, (_, i) =>
+        parts.get(i),
+      );
+      if (sequence.every(Boolean))
+        cookies.sessionToken = decodeURIComponent(sequence.join(""));
+    }
     return cookies;
   }
 

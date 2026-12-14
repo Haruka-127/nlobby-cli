@@ -1,6 +1,5 @@
 import { Command } from "commander";
 import { NLobbyApi } from "../../api/index.js";
-import { formatHealth } from "../formatters/health.js";
 
 export function buildHealthCommand(api: NLobbyApi): Command {
   const health = new Command("health").description(
@@ -13,13 +12,11 @@ export function buildHealthCommand(api: NLobbyApi): Command {
     .option("--json", "Output raw JSON")
     .action(async (opts: { json?: boolean }) => {
       try {
-        const ok = await api.healthCheck();
-        if (opts.json) {
-          console.log(JSON.stringify({ ok }, null, 2));
-        } else {
-          console.log(formatHealth(ok));
-        }
-        if (!ok) process.exit(1);
+        const status = await api.healthCheck();
+        if (opts.json) console.log(JSON.stringify(status, null, 2));
+        else if (status.ok) console.log("[OK] N Lobby session verified.");
+        else if ("error" in status) console.error("[FAIL]", status.error);
+        if (!status.ok) process.exitCode = 1;
       } catch (err) {
         console.error("[FAIL]", err instanceof Error ? err.message : err);
         process.exit(1);
@@ -89,6 +86,7 @@ export function buildHealthCommand(api: NLobbyApi): Command {
     )
     .action(async () => {
       try {
+        await api.refreshSession();
         const status = api.getCookieStatus();
         console.log(status);
       } catch (err) {

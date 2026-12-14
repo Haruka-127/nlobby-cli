@@ -311,5 +311,17 @@ export function parseSchoolingHtml(html: string): {
   let sessions = parseSchoolingCards($);
   if (!sessions.length) sessions = parseSchoolingTables($);
   if (!sessions.length) sessions = parseSchoolingListItems($);
-  return { sessions, summary: extractSchoolingSummary($) };
+  const summary = extractSchoolingSummary($);
+  if (
+    !sessions.length &&
+    summary?.entryCount !== 0 &&
+    !/(?:スクーリング|申し込み|申込|登録|予定|該当).{0,24}(?:ありません|ございません|なし|0件)/.test(
+      $.text(),
+    )
+  ) {
+    throw new Error(
+      "Schooling schedule unavailable. No recognizable entries or explicit empty-state message.",
+    );
+  }
+  return { sessions, summary };
 }

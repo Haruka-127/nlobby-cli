@@ -2,7 +2,11 @@ import { jest } from "@jest/globals";
 import { getNews, getNewsDetail, getUnreadNewsInfo } from "../src/api/news.js";
 import { getScheduleByDate, createWeekDateRange } from "../src/api/schedule.js";
 import { parseSchoolingHtml } from "../src/api/schooling.js";
-import { buildDesignatedSchoolPath } from "../src/api/designated-school.js";
+import { assertPortalPage } from "../src/api/secure-portal.js";
+import {
+  buildDesignatedSchoolPath,
+  parseDesignatedSchoolHtml,
+} from "../src/api/designated-school.js";
 
 function mockPage(data) {
   return {
@@ -138,4 +142,39 @@ test("schooling falls back to table rows and keeps the summary", () => {
     sessions: [{ subjectName: "国語", location: "東京" }],
     summary: { necessaryCount: 2 },
   });
+});
+
+test("unrecognized schooling pages are not reported as zero results", () => {
+  expect(() => parseSchoolingHtml("<main>unrecognized</main>")).toThrow(
+    "unavailable",
+  );
+  expect(
+    parseSchoolingHtml("<main>スクーリングの予定はありません</main>").sessions,
+  ).toEqual([]);
+});
+
+test("designated school parser requires a real empty count or results", () => {
+  const parse = (html) => parseDesignatedSchoolHtml(html, "school.example");
+  expect(() => parse("<form>Sign in</form>")).toThrow("unavailable");
+  expect(parse('<div class="count-number">0</div>')).toMatchObject({
+    totalCount: 0,
+    entries: [],
+  });
+  expect(() => parse('<div class="count-number">15</div>')).toThrow(
+    "unavailable",
+  );
+  const card =
+    '<div class="results"><div class="card"><div class="code-code">A01</div><div class="result-top"><h6>Demo</h6></div></div></div>';
+  expect(parse(card).entries[0].code).toBe("A01");
+});
+
+test("portal redirects and HTTP errors cannot masquerade as an empty page", () => {
+  const expected = new URL("https://school.example/mypage/schooling/top");
+  expect(() =>
+    assertPortalPage(expected, "https://school.example/login", 200),
+  ).toThrow("sign-in");
+  expect(() => assertPortalPage(expected, expected.href, 403)).toThrow("403");
+  expect(() =>
+    assertPortalPage(expected, expected.href + "?page=2", 200),
+  ).not.toThrow();
 });

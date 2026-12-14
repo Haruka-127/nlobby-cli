@@ -23,7 +23,7 @@ export function formatAuthStatus(status: AuthStatus): string {
   return `[INFO] Authentication Status:
 [HTTP] HTTP client: ${status.httpLength ? "[SUCCESS] cookies set" : "[ERROR] no cookies"} (${status.httpLength} chars)
 [DEBUG] tRPC client: ${status.trpcLength ? "[SUCCESS] cookies set" : "[ERROR] no cookies"} (${status.trpcLength} chars)
-[AUTH] NextAuth: ${status.authenticated ? "[SUCCESS] authenticated" : "[ERROR] not authenticated"} (${status.nextAuthLength} chars)
+[AUTH] NextAuth: ${status.authenticated ? "[LOCAL] session token present" : "[LOCAL] session token missing"} (${status.nextAuthLength} chars)
    - Session token: ${status.hasSessionToken ? "[SUCCESS] present" : "[ERROR] missing"}
    - CSRF token: ${status.hasCsrfToken ? "[SUCCESS] present" : "[ERROR] missing"}
    - Callback URL: ${status.hasCallbackUrl ? "[SUCCESS] present" : "[ERROR] missing"}

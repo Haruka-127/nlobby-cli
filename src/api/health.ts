@@ -3,111 +3,20 @@ import { CONFIG } from "../config.js";
 import { logger } from "../logger.js";
 import { HttpClientError } from "../http-client.js";
 
-export async function healthCheck(ctx: ApiContext): Promise<boolean> {
-  logger.info("[INFO] Running N Lobby API health check...");
+import { SessionError } from "../auth/session.js";
 
-  const healthCheckTests = [
-    {
-      name: "tRPC lightweight endpoint",
-      test: async () => {
-        try {
-          const result = await ctx.trpcClient.getUnreadNewsCount();
-          return typeof result === "number" && result >= 0;
-        } catch {
-          return false;
-        }
-      },
-    },
-    {
-      name: "tRPC batch health check",
-      test: async () => {
-        try {
-          const trpcHealthy = await ctx.trpcClient.healthCheck();
-          return trpcHealthy;
-        } catch {
-          return false;
-        }
-      },
-    },
-    {
-      name: "HTML news page access",
-      test: async () => {
-        try {
-          const response = await ctx.httpClient.get("/news", {
-            headers: {
-              Accept:
-                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            },
-            withCredentials: true,
-            timeout: 8000,
-          });
-
-          if (response.status === 200 && typeof response.data === "string") {
-            const content = response.data.toLowerCase();
-            const hasLoginIndicators =
-              content.includes("ログイン") ||
-              content.includes("login") ||
-              content.includes("sign-in");
-            const hasNewsContent =
-              content.includes("news") ||
-              content.includes("お知らせ") ||
-              content.includes("nlobby");
-
-            return !hasLoginIndicators && hasNewsContent;
-          }
-          return false;
-        } catch {
-          return false;
-        }
-      },
-    },
-    {
-      name: "Basic server connectivity",
-      test: async () => {
-        try {
-          const pingResponse = await ctx.httpClient.get("/", {
-            timeout: 5000,
-            withCredentials: true,
-          });
-          return pingResponse.status === 200;
-        } catch {
-          return false;
-        }
-      },
-    },
-  ];
-
-  for (let i = 0; i < healthCheckTests.length; i++) {
-    const test = healthCheckTests[i];
-    logger.info(`[STEP${i + 1}] Testing ${test.name}...`);
-
-    try {
-      const result = await test.test();
-      if (result) {
-        logger.info(`[SUCCESS] ${test.name} passed`);
-
-        if (i < 3) {
-          logger.info(
-            "[SUCCESS] Health check passed - authentication and connectivity verified",
-          );
-          return true;
-        }
-
-        logger.info("[WARNING] Health check passed with limited functionality");
-        return true;
-      } else {
-        logger.info(`[ERROR] ${test.name} failed`);
-      }
-    } catch (error) {
-      logger.info(
-        `[ERROR] ${test.name} failed with error:`,
-        error instanceof Error ? error.message : "Unknown error",
-      );
-    }
+export async function healthCheck(ctx: ApiContext) {
+  try {
+    return { ok: true, ...(await ctx.sessions.refresh()) };
+  } catch (error) {
+    return {
+      ok: false,
+      reachable: error instanceof SessionError ? error.reachable : null,
+      authenticated: error instanceof SessionError ? error.authenticated : null,
+      error:
+        error instanceof Error ? error.message : "Session verification failed.",
+    };
   }
-
-  logger.info("[ERROR] All health check methods failed");
-  return false;
 }
 
 export async function debugConnection(

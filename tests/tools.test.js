@@ -8,7 +8,7 @@ const call = (name, api, args) =>
 
 test("tool and resource identifiers are unique and stable", () => {
   const names = tools.map(({ definition }) => definition.name);
-  expect(new Set(names).size).toBe(33);
+  expect(new Set(names).size).toBe(34);
   expect(names).toMatchSnapshot();
   const uris = resourcesModule.resources.map(({ uri }) => uri);
   expect(new Set(uris).size).toBe(5);
@@ -155,7 +155,10 @@ test("authentication recommendations use structured status", async () => {
     synchronized: false,
     nextAuthLength: 0,
   }));
-  const result = await call("verify_authentication", { getAuthStatus });
+  const result = await call("verify_authentication", {
+    getAuthStatus,
+    refreshSession: jest.fn(),
+  });
   expect(result.content[0].text).toContain("Run interactive_login");
   expect(getAuthStatus).toHaveBeenCalledTimes(1);
 });

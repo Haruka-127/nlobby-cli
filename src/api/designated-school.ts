@@ -75,12 +75,12 @@ async function fetchDesignatedSchoolPage(
   ctx: ApiContext,
   options?: DesignatedSchoolSearchOptions,
 ) {
-  let formToken: string | undefined;
-  if (hasSearchOptions(options)) {
-    const bootstrap = await loadPortalPage(ctx, DESIGNATED_SCHOOL_INDEX_PATH);
-    formToken = extractSearchFormToken(load(bootstrap.html));
-  }
-  return loadPortalPage(ctx, buildDesignatedSchoolPath(options, formToken));
+  if (!hasSearchOptions(options))
+    return loadPortalPage(ctx, DESIGNATED_SCHOOL_INDEX_PATH);
+  return loadPortalPage(ctx, DESIGNATED_SCHOOL_INDEX_PATH, (html) => {
+    const formToken = extractSearchFormToken(load(html));
+    return buildDesignatedSchoolPath(options, formToken);
+  });
 }
 
 export async function getDesignatedSchool(
@@ -110,7 +110,6 @@ export async function getDesignatedSchool(
     currentPage: parsed.currentPage,
     totalPages: parsed.totalPages,
     entries: parsed.entries,
-    searchFormToken: parsed.searchFormToken,
   };
 }
 

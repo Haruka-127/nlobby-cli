@@ -1,18 +1,25 @@
 import { z } from "zod/v4";
 import { defineTool } from "../tool.js";
-import { errorMessage, errorResult, textResult } from "../helpers.js";
+import {
+  errorMessage,
+  errorResult,
+  jsonResult,
+  textResult,
+} from "../helpers.js";
 import type { MCPModule } from "../types.js";
 
 export const healthModule: MCPModule = {
   tools: [
     defineTool({
       name: "health_check",
-      description: "Check if N Lobby API connection is working",
+      description:
+        "Check reachability and server-verified login separately. This does not verify access to each feature.",
       input: z.object({}),
       run: async (ctx) => {
-        return (await ctx.api.healthCheck())
-          ? textResult("N Lobby API connection: healthy")
-          : errorResult("N Lobby API connection: failed");
+        const status = await ctx.api.healthCheck();
+        return status.ok
+          ? jsonResult(status)
+          : { ...jsonResult(status), isError: true };
       },
     }),
     defineTool({

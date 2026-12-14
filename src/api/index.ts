@@ -1,9 +1,11 @@
+import { randomUUID, createHash } from "node:crypto";
+import { SessionManager } from "../auth/session.js";
+import { lobbyOrigin } from "../auth/cookie-file.js";
 import { HttpClient } from "../http-client.js";
 import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CONFIG } from "../config.js";
-import { logger } from "../logger.js";
 import { NextAuthHandler } from "../auth/nextauth.js";
 import { TRPCClient } from "../trpc-client.js";
 import type { ApiContext } from "./context.js";
@@ -25,7 +27,13 @@ import * as schedule from "./schedule.js";
 import * as schooling from "./schooling.js";
 import { getStudentCardScreenshot } from "./student-card.js";
 
-const SESSION_FILE = path.join(os.homedir(), ".nlobby", "session");
+const origin = new URL(CONFIG.nlobby.baseUrl).origin;
+const sessionName =
+  origin === lobbyOrigin
+    ? "session"
+    : "session-" +
+      createHash("sha256").update(origin).digest("hex").slice(0, 16);
+const SESSION_FILE = path.join(os.homedir(), ".nlobby", sessionName);
 
 function loadSessionFromDisk(): string | null {
   try {
@@ -35,13 +43,21 @@ function loadSessionFromDisk(): string | null {
   }
 }
 
-export function saveSessionToDisk(cookies: string): void {
+function saveSessionToDisk(cookies: string): void {
+  fsSync.mkdirSync(path.dirname(SESSION_FILE), {
+    recursive: true,
+    mode: 0o700,
+  });
+  const tmp = SESSION_FILE + "." + randomUUID();
   try {
-    const dir = path.dirname(SESSION_FILE);
-    fsSync.mkdirSync(dir, { recursive: true });
-    fsSync.writeFileSync(SESSION_FILE, cookies, "utf8");
-  } catch (error) {
-    logger.warn("[WARNING] Failed to save session to disk:", error);
+    fsSync.writeFileSync(tmp, cookies, {
+      encoding: "utf8",
+      flag: "wx",
+      mode: 0o600,
+    });
+    fsSync.renameSync(tmp, SESSION_FILE);
+  } finally {
+    fsSync.rmSync(tmp, { force: true });
   }
 }
 
@@ -49,11 +65,14 @@ export class NLobbyApi implements ApiContext {
   httpClient: HttpClient;
   nextAuth: NextAuthHandler;
   trpcClient: TRPCClient;
+  readonly sessions: SessionManager;
   private session: NLobbySession | null = null;
 
   constructor() {
     this.nextAuth = new NextAuthHandler();
-    this.trpcClient = new TRPCClient(this.nextAuth);
+    this.trpcClient = new TRPCClient(this.nextAuth, () =>
+      this.sessions.beforeRequest(),
+    );
 
     this.httpClient = new HttpClient({
       baseURL: CONFIG.nlobby.baseUrl,
@@ -64,23 +83,24 @@ export class NLobbyApi implements ApiContext {
       },
     });
 
+    this.sessions = new SessionManager(
+      { read: loadSessionFromDisk, write: saveSessionToDisk },
+      (header) => this.setCookiesInternal(header),
+    );
     this.setupInterceptors();
-
-    // Auto-load cookies from disk (for CLI persistence)
-    const savedCookies = loadSessionFromDisk();
-    if (savedCookies) {
-      logger.info("[INFO] Loaded session from disk");
-      this.setCookiesInternal(savedCookies);
-    }
   }
 
   private setupInterceptors(): void {
-    this.httpClient.interceptors.request.use((config) => {
+    this.httpClient.interceptors.request.use(async (config) => {
+      if (new URL(config.url).origin !== origin)
+        throw new Error("Only N Lobby requests are supported.");
       if (this.session) {
         config.headers["Authorization"] = `Bearer ${this.session.accessToken}`;
         return config;
       }
 
+      await this.sessions.beforeRequest();
+      config.headers.Cookie = this.httpClient.defaults.headers.Cookie;
       const sessionToken = this.nextAuth.getSessionToken();
       if (sessionToken) {
         config.headers["Authorization"] = `Bearer ${sessionToken}`;
@@ -124,19 +144,12 @@ export class NLobbyApi implements ApiContext {
     this.session = session;
   }
 
-  setCookies(cookies: string): void {
-    if (!cookies || cookies.trim() === "") {
-      logger.warn("[WARNING] Empty cookies provided to setCookies");
-      return;
-    }
+  setCookies(cookies: string, persist = false) {
+    return this.sessions.signIn(cookies, persist);
+  }
 
-    logger.debug("[COOKIE] Setting cookies for all clients...");
-
-    this.setCookiesInternal(cookies);
-
-    logger.info("[SUCCESS] HTTP client cookies set");
-    logger.info("[SUCCESS] NextAuth cookies set");
-    logger.info("[SUCCESS] tRPC client cookies set");
+  refreshSession() {
+    return this.sessions.refresh();
   }
 
   getAuthStatus() {

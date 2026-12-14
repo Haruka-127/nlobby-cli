@@ -196,6 +196,16 @@ export function parseSchoolingDetailHtml(
 
   const attachments = extractSchoolingAttachments($, root);
   const scheduleRows = extractScheduleRows($, root);
+  if (
+    !fields.length &&
+    !attachments.length &&
+    !scheduleRows.length &&
+    !status
+  ) {
+    throw new Error(
+      "Schooling application detail unavailable or unrecognized.",
+    );
+  }
 
   return {
     entryId,
