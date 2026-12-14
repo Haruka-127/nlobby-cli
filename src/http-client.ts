@@ -2,6 +2,7 @@ import fetch from "node-fetch";
 import type { RequestInit, Response } from "node-fetch";
 
 export interface HttpResponse<T = unknown> {
+  finalPath?: string;
   data: T;
   status: number;
   statusText: string;
@@ -271,6 +272,9 @@ export class HttpClient {
     }
 
     const httpResponse: HttpResponse<T> = {
+      finalPath: fetchResponse.url
+        ? new URL(fetchResponse.url).pathname
+        : undefined,
       data: data as T,
       status: fetchResponse.status,
       statusText: fetchResponse.statusText,

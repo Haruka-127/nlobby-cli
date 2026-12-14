@@ -2,6 +2,7 @@ import type { Browser, CookieParam } from "puppeteer";
 import { launchPuppeteerBrowser } from "../auth/puppeteer-launch.js";
 import { CONFIG } from "../config.js";
 import { lobbyOrigin } from "../auth/cookie-file.js";
+import { pageAccessIssue } from "./page-access.js";
 import type { ApiContext } from "./context.js";
 import { getAccountInfoFromScript } from "./account.js";
 
@@ -162,16 +163,11 @@ export async function loadPortalPage(
       assertPortalPage(target, page.url(), response?.status());
       await page.waitForSelector("#main", { timeout: 5000 });
       const html = await page.$eval("#main", (element) => element.innerHTML);
-      if (
-        !html.trim() ||
-        /<input[^>]+type=["']password|ログインしてください|アクセス権限がありません|セッションが切れ/i.test(
-          html,
-        )
-      ) {
-        throw new Error(
-          "Student portal returned a sign-in, access error or blank page.",
-        );
-      }
+      if (!html.trim())
+        throw new Error("Student portal returned a blank page.");
+      const issue = pageAccessIssue(html);
+      if (issue)
+        throw new Error(`Student portal returned a ${issue} response.`);
       return html;
     }
     let html = await read(portal.callbackUrl);

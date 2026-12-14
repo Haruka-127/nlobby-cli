@@ -1,3 +1,4 @@
+import { pageAccessIssue } from "./page-access.js";
 import type { ApiContext } from "./context.js";
 import { CONFIG } from "../config.js";
 import { logger } from "../logger.js";
@@ -7,14 +8,7 @@ export async function fetchRenderedHtml(
   ctx: ApiContext,
   url: string,
 ): Promise<string> {
-  try {
-    logger.info("[NETWORK] Fetching HTML using HTTP client (proven method)...");
-    logger.debug(`[URL] URL: ${CONFIG.nlobby.baseUrl + url}`);
-    logger.info(
-      "[COOKIE] Cookies:",
-      ctx.httpClient.defaults.headers["Cookie"] ? "present" : "missing",
-    );
-
+  const readPage = async () => {
     const response = await ctx.httpClient.get(url, {
       headers: {
         Accept:
@@ -32,47 +26,34 @@ export async function fetchRenderedHtml(
       withCredentials: true,
     });
 
-    logger.info(
-      `[SUCCESS] HTTP response: ${response.status} ${response.statusText}`,
-    );
-    logger.info(
-      `[DATA] Content length: ${typeof response.data === "string" ? response.data.length : "unknown"}`,
-    );
-    logger.info(
-      `[DATA] Content type: ${response.headers["content-type"] || "unknown"}`,
-    );
-
-    if (typeof response.data === "string") {
-      const html = response.data;
-
-      const lowerContent = html.toLowerCase();
-      if (
-        /<input[^>]+type=["']password|<form[^>]+action=["'][^"']*(?:login|signin)|ログインしてください|セッションが切れ/i.test(
-          html,
-        )
-      ) {
-        throw new Error(
-          "Sign-in required. The requested page was not returned.",
-        );
-      }
-
-      if (
-        lowerContent.includes("unauthorized") ||
-        lowerContent.includes("access denied")
-      ) {
-        throw new Error("Access denied - authentication failed");
-      }
-
-      logger.info(
-        `[TARGET] HTML retrieved successfully: ${html.length} characters`,
-      );
-      return html;
-    } else {
+    if (typeof response.data !== "string") {
       throw new Error(`Non-string response received: ${typeof response.data}`);
     }
+    const issue = pageAccessIssue(response.data, response.finalPath);
+    if (issue === "access denied") {
+      throw new Error(
+        "Access denied by the portal. Check access to this page.",
+      );
+    }
+    return { html: response.data, issue };
+  };
+
+  try {
+    const page = await readPage();
+    if (!page.issue) return page.html;
+
+    // A long-running server may have a cached login while the CLI has renewed it.
+    await ctx.sessions.refresh();
+    const retry = await readPage();
+    if (retry.issue) {
+      throw new Error(
+        `N Lobby returned a ${retry.issue} after session verification. Check access to the requested page.`,
+      );
+    }
+    return retry.html;
   } catch (error) {
     logger.error(
-      "[ERROR] HTTP fetch error:",
+      "HTML page request failed:",
       error instanceof Error ? error.message : "Unknown error",
     );
 

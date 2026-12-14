@@ -1,3 +1,4 @@
+import { pageAccessIssue } from "./page-access.js";
 import type { ApiContext } from "./context.js";
 import { CONFIG } from "../config.js";
 import { logger } from "../logger.js";
@@ -59,21 +60,10 @@ export async function debugConnection(
       debugReport.push("");
       debugReport.push("[INFO] Content Analysis:");
 
-      if (
-        data.includes("ログイン") ||
-        data.includes("login") ||
-        data.includes("sign-in")
-      ) {
-        debugReport.push(
-          "[WARNING] Contains login keywords - may need authentication",
-        );
-      }
-
-      if (data.includes("unauthorized") || data.includes("access denied")) {
-        debugReport.push("[BLOCKED] Access denied detected");
-      }
-
-      if (
+      const issue = pageAccessIssue(response.data, response.finalPath);
+      if (issue) {
+        debugReport.push(`[BLOCKED] Portal returned: ${issue}`);
+      } else if (
         data.includes("news") ||
         data.includes("announcement") ||
         data.includes("お知らせ")
@@ -109,7 +99,9 @@ export async function debugConnection(
   if (!hasHttpCookies && !hasNextAuthCookies) {
     debugReport.push("1. Run interactive_login to authenticate");
   } else if (hasHttpCookies && hasNextAuthCookies) {
-    debugReport.push("1. Authentication looks good - issue may be server-side");
+    debugReport.push(
+      "1. Local credentials are present. Use health_check to verify the session.",
+    );
     debugReport.push("2. Try different endpoints or wait and retry");
   }
 
@@ -148,10 +140,9 @@ export async function testPageContent(
       analysis.push("");
 
       const lowerContent = content.toLowerCase();
-      if (lowerContent.includes("ログイン") || lowerContent.includes("login")) {
-        analysis.push(
-          "[WARNING] Page contains login keywords - may not be authenticated",
-        );
+      const issue = pageAccessIssue(content, response.finalPath);
+      if (issue) {
+        analysis.push(`[WARNING] Portal returned: ${issue}`);
       } else if (
         lowerContent.includes("news") ||
         lowerContent.includes("お知らせ")
