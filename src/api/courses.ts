@@ -252,20 +252,21 @@ export async function isExamDay(
   ctx: ApiContext,
   date?: Date,
 ): Promise<boolean> {
-  logger.info("[INFO] Checking if date is exam day...");
-  const targetDate = date || new Date();
-  const isoString = targetDate.toISOString();
-  try {
-    const result = await ctx.trpcClient.call<boolean>(
-      "exam.isExamDay",
-      isoString,
-    );
-    logger.info(`[SUCCESS] isExamDay result: ${result}`);
-    return result === true;
-  } catch (error) {
-    logger.error("[ERROR] isExamDay failed:", error);
-    throw error;
-  }
+  const result = await ctx.trpcClient.call<unknown>(
+    "exam.isExamDay",
+    (date ?? new Date()).toISOString(),
+  );
+  const data =
+    result && typeof result === "object" && "data" in result
+      ? result.data
+      : result;
+  const flag =
+    data && typeof data === "object" && "isExamDay" in data
+      ? data.isExamDay
+      : data;
+  if (typeof flag !== "boolean")
+    throw new Error("Unrecognized exam day response.");
+  return flag;
 }
 
 export async function finishExamDayMode(ctx: ApiContext): Promise<boolean> {

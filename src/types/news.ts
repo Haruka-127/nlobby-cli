@@ -8,6 +8,7 @@ export interface NLobbyAnnouncement {
   targetAudience: ("student" | "parent" | "staff")[];
   menuName?: string;
   isImportant?: boolean;
+  isRead?: boolean;
   isUnread?: boolean;
   isByMentor?: boolean;
   url?: string;
@@ -89,6 +90,8 @@ export interface NewsItem {
   isImportant?: boolean;
   important?: boolean;
   priority?: string;
+  isRead?: boolean;
+  isUnread?: boolean;
   urgent?: boolean;
   minor?: boolean;
   targetAudience?: string[];
@@ -104,8 +107,8 @@ export interface UnreadNewsItem {
   isImportant: boolean;
   isByMentor: boolean;
   isRead: boolean;
-  publishedAt: string;
-  updatedAt: string;
+  publishedAt?: string;
+  updatedAt?: string;
   description?: string;
 }
 
@@ -114,4 +117,12 @@ export interface UnreadNewsInfo {
   byMentorNewsCount: number;
   hasImportantNews: boolean;
   unreadNews: UnreadNewsItem[];
+  page: number;
+  limit: number;
+  availableCount: number;
+  returnedCount: number;
+  nextPage: number | null;
+  partial: boolean;
+  warnings: string[];
+  bodyErrors: { id: string; error: string }[];
 }

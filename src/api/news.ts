@@ -13,11 +13,10 @@ import type {
 
 import { parseNewsFromHtml } from "./news/list.js";
 import { parseNewsDetailFromHtml } from "./news/detail.js";
-import {
-  buildUnreadNewsFromCountFallback,
-  unwrapUnreadNewsCountData,
-  type UnreadNewsCountData,
-} from "./news/unread.js";
+export type { UnreadOptions } from "./news/unread.js";
+import { loadUnreadNews, type UnreadOptions } from "./news/unread.js";
+import { HttpClientError } from "../http-client.js";
+import { openArticle } from "./news/open.js";
 
 export type NewsTab = "all" | "mentor";
 
@@ -43,15 +42,17 @@ export async function getNews(
       news = news.map((item) => ({ ...item, isByMentor: true }));
     }
 
-    if (news && news.length > 0) {
-      logger.info(`[SUCCESS] Retrieved ${news.length} news items from HTML`);
+    if (
+      news.length ||
+      /"news"\s*:\s*\[\s*\]|お知らせがありません|お知らせはありません|No rows/i.test(
+        html.replaceAll('\\"', '"'),
+      )
+    ) {
       return news;
-    } else {
-      logger.warn(
-        "[WARNING] getNews could not extract news items from HTML or fallback; returning empty list",
-      );
-      return [];
     }
+    throw new Error(
+      "News list unavailable. Check your login or the page format.",
+    );
   } catch (error) {
     logger.error("[ERROR] getNews failed:", error);
 
@@ -72,7 +73,7 @@ export async function getNewsDetail(
   logger.info(`[INFO] Fetching news detail for ID: ${newsId}`);
 
   try {
-    const newsUrl = `/news/${newsId}`;
+    const newsUrl = `/news/${encodeURIComponent(newsId)}`;
     const html = await fetchRenderedHtml(ctx, newsUrl);
     const newsDetail = parseNewsDetailFromHtml(html, newsId);
 
@@ -99,52 +100,47 @@ export async function getNewsDetail(
 export async function markNewsAsRead(
   ctx: ApiContext,
   id: string,
-): Promise<unknown> {
-  logger.info(`[INFO] Marking news article ${id} as read`);
+): Promise<void> {
+  if (!/^[a-zA-Z0-9_-]+$/.test(id)) throw new Error("Invalid news ID.");
   try {
-    const result = await ctx.trpcClient.call("news.upsertBrowsingHistory", id, {
+    await ctx.trpcClient.call("news.upsertBrowsingHistory", id, {
       postOnly: true,
     });
-
-    logger.info(`[SUCCESS] News article ${id} marked as read`);
-    return result;
   } catch (error) {
-    logger.error(`[ERROR] Failed to mark news ${id} as read:`, error);
-    throw error;
-  }
-}
-
-export async function getUnreadNewsInfo(
-  ctx: ApiContext,
-): Promise<UnreadNewsInfo> {
-  logger.info("[INFO] Fetching unread news info...");
-  try {
-    const result = await ctx.trpcClient.call<UnreadNewsInfo>(
-      "news.getUnreadNewsInfo",
-    );
-    logger.info("[SUCCESS] getUnreadNewsInfo succeeded");
-    return result;
-  } catch (primaryError) {
-    logger.warn(
-      "[WARNING] getUnreadNewsInfo unavailable, falling back to getUnreadNewsCount + news list",
-    );
+    if (!(error instanceof HttpClientError && error.response?.status === 404))
+      throw error;
+    // The official detail view may record the visit even when the old mutation is unavailable.
     try {
-      const countData = unwrapUnreadNewsCountData(
-        await ctx.trpcClient.call<
-          UnreadNewsCountData | { data: UnreadNewsCountData }
-        >("news.getUnreadNewsCount"),
+      await openArticle(ctx, id);
+    } catch (browserError) {
+      throw new Error(
+        `Read endpoint returned 404. Could not open article: ${browserError instanceof Error ? browserError.message : "browser unavailable"}`,
       );
-      const newsItems = await getNews(ctx);
-      const result = buildUnreadNewsFromCountFallback(countData, newsItems);
-      logger.info(
-        `[SUCCESS] getUnreadNewsInfo fallback succeeded (${result.totalCount} unread)`,
-      );
-      return result;
-    } catch (fallbackError) {
-      logger.error("[ERROR] getUnreadNewsInfo fallback failed:", fallbackError);
-      throw primaryError;
     }
   }
+  const item = (await getNews(ctx)).find((article) => article.id === id);
+  if (
+    item?.isRead === true ||
+    (item?.isRead === undefined && item?.isUnread === false)
+  )
+    return;
+  throw new Error(
+    item?.isUnread
+      ? "Article is still unread after the update."
+      : "Read status could not be verified for this article.",
+  );
+}
+
+export function getUnreadNewsInfo(
+  ctx: ApiContext,
+  options?: UnreadOptions,
+): Promise<UnreadNewsInfo> {
+  return loadUnreadNews(
+    ctx,
+    () => getNews(ctx),
+    (id) => getNewsDetail(ctx, id),
+    options,
+  );
 }
 
 export async function downloadNewsAttachment(

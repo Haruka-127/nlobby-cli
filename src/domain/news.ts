@@ -9,6 +9,7 @@ export const newsSortOrders = [
 
 interface NewsFilters {
   limit: number;
+  page?: number;
   sort?: string;
   category?: string;
   categoryMatch?: "exact" | "partial";
@@ -17,7 +18,14 @@ interface NewsFilters {
 
 export function selectNews(
   news: readonly NLobbyAnnouncement[],
-  { limit, sort, category, categoryMatch = "exact", unread }: NewsFilters,
+  {
+    limit,
+    page = 1,
+    sort,
+    category,
+    categoryMatch = "exact",
+    unread,
+  }: NewsFilters,
 ): NLobbyAnnouncement[] {
   const query = category?.toLowerCase();
   const items = news.filter((item) => {
@@ -44,7 +52,15 @@ export function selectNews(
       }
     }
   });
-  return items.slice(0, limit);
+  if (
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1
+  ) {
+    throw new Error("Page and limit must be positive integers.");
+  }
+  return items.slice((page - 1) * limit, page * limit);
 }
 
 export async function markArticlesAsRead(

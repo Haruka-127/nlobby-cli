@@ -11,19 +11,15 @@ export function buildExamCommand(api: NLobbyApi): Command {
     .option("--json", "Output raw JSON")
     .action(async (date: string | undefined, opts: { json?: boolean }) => {
       try {
-        const targetDate = date ? new Date(date) : undefined;
-        const isExam = await api.isExamDay(targetDate);
-        const dateStr = (targetDate ?? new Date()).toISOString().split("T")[0];
-        if (opts.json) {
+        const report = await api.checkExamDay(date);
+        if (opts.json) console.log(JSON.stringify(report, null, 2));
+        else {
           console.log(
-            JSON.stringify({ date: dateStr, isExamDay: isExam }, null, 2),
+            `[EXAM] ${report.date}: ${report.assessment}. ${report.notice}`,
           );
-        } else {
-          console.log(
-            isExam
-              ? `[EXAM] ${dateStr} is an exam day.`
-              : `[OK] ${dateStr} is not an exam day.`,
-          );
+          for (const item of report.personalCalendarMatches ?? [])
+            console.log(item.title);
+          for (const error of report.errors) console.error("[WARN]", error);
         }
       } catch (err) {
         console.error("[FAIL]", err instanceof Error ? err.message : err);

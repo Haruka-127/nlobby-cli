@@ -95,9 +95,12 @@ function transformNewsToAnnouncements(
       newsItem.summary ||
       "";
 
+    const menuName = Array.isArray(newsItem.menuName)
+      ? newsItem.menuName.join(", ")
+      : newsItem.menuName;
     const category =
       newsItem.category ||
-      newsItem.menuName ||
+      menuName ||
       newsItem.type ||
       newsItem.classification ||
       "General";
@@ -130,9 +133,16 @@ function transformNewsToAnnouncements(
         | "staff"
       )[]) || ["student"],
       url: fullUrl,
-      menuName: newsItem.menuName,
+      menuName,
       isImportant: Boolean(newsItem.isImportant),
-      isUnread: Boolean(newsItem.isUnread),
+      isRead:
+        typeof newsItem.isRead === "boolean" ? newsItem.isRead : undefined,
+      isUnread:
+        typeof newsItem.isRead === "boolean"
+          ? !newsItem.isRead
+          : typeof newsItem.isUnread === "boolean"
+            ? newsItem.isUnread
+            : undefined,
       isByMentor: Boolean(newsItem.isByMentor),
       ...Object.fromEntries(
         Object.entries(newsItem).filter(
@@ -144,6 +154,9 @@ function transformNewsToAnnouncements(
               "publishedAt",
               "category",
               "priority",
+              "isUnread",
+              "isRead",
+              "menuName",
               "url",
             ].includes(key),
         ),
@@ -194,7 +207,7 @@ function parseAnnouncementsWithCheerio(html: string): NLobbyAnnouncement[] {
         let category = "";
         let publishedAt = new Date();
         let isImportant = false;
-        let isUnread = false;
+        let isUnread: boolean | undefined;
         let url = "";
 
         cells.each((_cellIndex: number, cellElement) => {
@@ -235,7 +248,9 @@ function parseAnnouncementsWithCheerio(html: string): NLobbyAnnouncement[] {
 
             case "isUnread": {
               const unreadText = $cell.text().trim();
-              isUnread = unreadText.includes("未読") || unreadText.length > 0;
+              isUnread =
+                unreadText.includes("未読") ||
+                (unreadText.length > 0 && !unreadText.includes("既読"));
               break;
             }
 
@@ -327,7 +342,6 @@ function parseAnnouncementsFromNewsLinks(html: string): NLobbyAnnouncement[] {
         targetAudience: ["student"],
         url: `${CONFIG.nlobby.baseUrl}/news/${newsId}`,
         isImportant: false,
-        isUnread: false,
       });
     });
 

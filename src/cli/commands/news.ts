@@ -8,6 +8,7 @@ async function listNews(
   api: NLobbyApi,
   opts: {
     limit: string;
+    page: string;
     category?: string;
     sort: string;
     unread?: boolean;
@@ -18,7 +19,8 @@ async function listNews(
   const items = selectNews(await api.getNews({ tab: opts.tab }), {
     ...opts,
     categoryMatch: "partial",
-    limit: parseInt(opts.limit, 10),
+    limit: Number(opts.limit),
+    page: Number(opts.page),
   });
 
   if (opts.json) {
@@ -33,6 +35,7 @@ export function buildNewsCommand(api: NLobbyApi): Command {
 
   const listOptions = (command: Command): void => {
     command
+      .option("--page <n>", "Page number, starting at 1", "1")
       .option("--limit <n>", "Number of items to show", "10")
       .option("--category <cat>", "Filter by category")
       .option(
@@ -55,6 +58,7 @@ export function buildNewsCommand(api: NLobbyApi): Command {
   list.action(
     async (opts: {
       limit: string;
+      page: string;
       category?: string;
       sort: string;
       unread?: boolean;
@@ -80,6 +84,7 @@ export function buildNewsCommand(api: NLobbyApi): Command {
   mentor.action(
     async (opts: {
       limit: string;
+      page: string;
       category?: string;
       sort: string;
       unread?: boolean;
@@ -108,8 +113,9 @@ export function buildNewsCommand(api: NLobbyApi): Command {
             try {
               await api.markNewsAsRead(id);
             } catch (markErr) {
+              process.exitCode = 1;
               console.error(
-                "[WARN]",
+                "[FAIL] Read update failed:",
                 markErr instanceof Error ? markErr.message : markErr,
               );
             }
@@ -147,23 +153,50 @@ export function buildNewsCommand(api: NLobbyApi): Command {
 
   news
     .command("unread-info")
-    .description("Show unread news count and flags")
+    .description("Show unread count and articles")
+    .option("--page <n>", "Page number, starting at 1", "1")
+    .option("--limit <n>", "Articles per page (1-100)", "10")
+    .option("--include-body", "Fetch missing article bodies for this page")
     .option("--json", "Output raw JSON")
-    .action(async (opts: { json?: boolean }) => {
-      try {
-        const info = await api.getUnreadNewsInfo();
-        if (opts.json) {
-          console.log(JSON.stringify(info, null, 2));
-        } else {
-          console.log(
-            `Unread: ${info.totalCount} (important: ${info.hasImportantNews}, mentor: ${info.byMentorNewsCount})`,
-          );
+    .action(
+      async (opts: {
+        json?: boolean;
+        page: string;
+        limit: string;
+        includeBody?: boolean;
+      }) => {
+        try {
+          const info = await api.getUnreadNewsInfo({
+            page: Number(opts.page),
+            limit: Number(opts.limit),
+            includeBody: opts.includeBody,
+          });
+          if (info.partial) process.exitCode = 1;
+          if (opts.json) {
+            console.log(JSON.stringify(info, null, 2));
+          } else {
+            console.log(
+              `Unread: ${info.totalCount} (important: ${info.hasImportantNews}, mentor: ${info.byMentorNewsCount})`,
+            );
+            console.log(
+              `Page ${info.page}: ${info.returnedCount} articles of ${info.availableCount} available`,
+            );
+            for (const article of info.unreadNews) {
+              console.log(`[${article.id}] ${article.title}`);
+              if (opts.includeBody && article.description)
+                console.log(article.description);
+            }
+            for (const warning of info.warnings)
+              console.error("[WARN]", warning);
+            for (const failure of info.bodyErrors)
+              console.error("[WARN]", failure.id, failure.error);
+          }
+        } catch (err) {
+          console.error("[FAIL]", err instanceof Error ? err.message : err);
+          process.exit(1);
         }
-      } catch (err) {
-        console.error("[FAIL]", err instanceof Error ? err.message : err);
-        process.exit(1);
-      }
-    });
+      },
+    );
 
   news
     .command("download <id>")

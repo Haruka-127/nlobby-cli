@@ -17,6 +17,7 @@ import type {
 import * as account from "./account.js";
 import * as courses from "./courses.js";
 import * as designatedSchool from "./designated-school.js";
+import { checkExamDay } from "./exam.js";
 import * as health from "./health.js";
 import * as navigation from "./navigation.js";
 import * as news from "./news.js";
@@ -159,8 +160,8 @@ export class NLobbyApi implements ApiContext {
     return news.markNewsAsRead(this, id);
   }
 
-  getUnreadNewsInfo() {
-    return news.getUnreadNewsInfo(this);
+  getUnreadNewsInfo(options?: news.UnreadOptions) {
+    return news.getUnreadNewsInfo(this, options);
   }
 
   downloadNewsAttachment(
@@ -214,8 +215,8 @@ export class NLobbyApi implements ApiContext {
     return courses.getLearningResources(this, subject);
   }
 
-  isExamDay(date?: Date) {
-    return courses.isExamDay(this, date);
+  checkExamDay(date?: string) {
+    return checkExamDay(this, date);
   }
 
   finishExamDayMode() {

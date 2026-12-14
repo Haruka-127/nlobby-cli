@@ -5,7 +5,6 @@ import {
 } from "../../domain/news.js";
 import { z } from "zod/v4";
 import { defineTool } from "../tool.js";
-import { logger } from "../../logger.js";
 import {
   errorMessage,
   errorResult,
@@ -14,12 +13,24 @@ import {
 } from "../helpers.js";
 import type { MCPModule } from "../types.js";
 
+const page = z
+  .number()
+  .int()
+  .positive()
+  .default(1)
+  .describe("Page number, starting at 1.");
+
 export const newsModule: MCPModule = {
   tools: [
     defineTool({
       name: "get_news",
       description: "Retrieve school news",
       input: z.object({
+        page,
+        unread: z
+          .boolean()
+          .default(false)
+          .describe("Only include unread articles."),
         category: z
           .string()
           .optional()
@@ -44,15 +55,9 @@ export const newsModule: MCPModule = {
             "News tab: 'all' (default) or 'mentor' for mentor announcements",
           ),
       }),
-      run: async (ctx, { category, limit, sort, tab }) => {
-        try {
-          const news = await ctx.api.getNews({ tab });
-          return jsonResult(selectNews(news, { category, limit, sort }));
-        } catch (error) {
-          return errorResult(
-            `Error: ${errorMessage(error)}\n\nTo authenticate:\n1. Login to N Lobby in your browser\n2. Open Developer Tools (F12)\n3. Go to Application/Storage tab\n4. Copy cookies and use the set_cookies tool\n5. Use health_check to verify connection`,
-          );
-        }
+      run: async (ctx, { tab, ...filters }) => {
+        const news = await ctx.api.getNews({ tab });
+        return jsonResult(selectNews(news, filters));
       },
     }),
     defineTool({
@@ -68,15 +73,19 @@ export const newsModule: MCPModule = {
       run: async (ctx, { newsId, markAsRead }) => {
         const newsDetail = await ctx.api.getNewsDetail(newsId);
 
-        if (markAsRead) {
-          try {
-            await ctx.api.markNewsAsRead(newsId);
-          } catch (markError) {
-            logger.error(`Failed to mark news ${newsId} as read:`, markError);
-          }
+        if (!markAsRead) return jsonResult(newsDetail);
+        try {
+          await ctx.api.markNewsAsRead(newsId);
+          return jsonResult({ ...newsDetail, markAsRead: { verified: true } });
+        } catch (error) {
+          return {
+            ...jsonResult({
+              ...newsDetail,
+              markAsRead: { verified: false, error: errorMessage(error) },
+            }),
+            isError: true,
+          };
         }
-
-        return jsonResult(newsDetail);
       },
     }),
     defineTool({
@@ -117,10 +126,31 @@ export const newsModule: MCPModule = {
     defineTool({
       name: "get_unread_news_info",
       description:
-        "Get unread news information including count and important news flags",
-      input: z.object({}),
-      run: async (ctx) => {
-        return jsonResult(await ctx.api.getUnreadNewsInfo());
+        "Page through unread articles, optionally filling missing bodies. Check partial, warnings and bodyErrors before reporting completeness.",
+      input: z.object({
+        page,
+        limit: z
+          .number()
+          .int()
+          .min(1)
+          .max(100)
+          .default(10)
+          .describe("Articles per page (1-100)"),
+        include_body: z
+          .boolean()
+          .default(false)
+          .describe("Fetch missing article bodies for this page only"),
+      }),
+      run: async (ctx, { page, limit, include_body }) => {
+        const result = await ctx.api.getUnreadNewsInfo({
+          page,
+          limit,
+          includeBody: include_body,
+        });
+        const response = jsonResult(result);
+        return result.partial && !result.availableCount
+          ? { ...response, isError: true }
+          : response;
       },
     }),
     defineTool({

@@ -163,7 +163,8 @@ export class TRPCClient {
           );
         } else if (err?.response?.status === 404) {
           logger.error("[BLOCKED] tRPC endpoint not found");
-          throw new Error("tRPC endpoint not found. The API may have changed.");
+          err.message = "tRPC endpoint not found. The API may have changed.";
+          throw err;
         }
 
         return Promise.reject(error) as never;
@@ -196,7 +197,8 @@ export class TRPCClient {
         // Try POST approach (tRPC body input)
         const postUrl = `/${method}`;
         logger.debug(`[URL] tRPC POST URL: ${postUrl}`);
-        const postBody = params === undefined ? undefined : params;
+        // HttpClient forwards strings verbatim. tRPC expects a JSON value even for a string ID.
+        const postBody = JSON.stringify(params);
 
         const postResponse = await this.httpClient.post<TRPCResponse<T>>(
           postUrl,
@@ -212,6 +214,13 @@ export class TRPCClient {
           `[SUCCESS] tRPC ${method} POST response status: ${postResponse.status}`,
         );
 
+        if (
+          !postResponse.data ||
+          typeof postResponse.data !== "object" ||
+          !("result" in postResponse.data || "error" in postResponse.data)
+        ) {
+          throw new Error("Invalid tRPC response. Check authentication.");
+        }
         if (postResponse.data.error) {
           logger.error(
             `[ERROR] tRPC ${method} POST returned error:`,
@@ -255,6 +264,11 @@ export class TRPCClient {
         logger.debug(`[SUCCESS] tRPC ${method} GET succeeded`);
         return getResponse.data.result as T;
       } catch (getError) {
+        if (
+          getError instanceof HttpClientError &&
+          getError.response?.status === 404
+        )
+          throw getError;
         logger.debug(`[WARNING] GET approach failed, trying POST approach...`);
         logger.debug(
           `[DEBUG] GET error details:`,

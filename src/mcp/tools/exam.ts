@@ -8,22 +8,17 @@ export const examModule: MCPModule = {
     defineTool({
       name: "check_exam_day",
       description:
-        "Check if the specified date (or today if omitted) is an exam day",
+        "Check exam mode and personal calendar signals in Japan. Missing signals do not rule out a venue exam.",
       input: z.object({
         date: z
           .string()
           .optional()
-          .describe("Date in YYYY-MM-DD format (optional, defaults to today)"),
+          .describe(
+            "Date in YYYY-MM-DD format (optional, defaults to today in Japan)",
+          ),
       }),
       run: async (ctx, { date }) => {
-        const targetDate = date ? new Date(date) : undefined;
-        const result = await ctx.api.isExamDay(targetDate);
-        return jsonResult({
-          date: targetDate
-            ? targetDate.toISOString().split("T")[0]
-            : new Date().toISOString().split("T")[0],
-          isExamDay: result,
-        });
+        return jsonResult(await ctx.api.checkExamDay(date));
       },
     }),
     defineTool({
